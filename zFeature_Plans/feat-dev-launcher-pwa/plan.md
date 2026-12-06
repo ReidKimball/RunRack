@@ -95,8 +95,8 @@ npm start
 ### Verify OS shortcuts, configurable Default IDE, Settings, and PWA installation
 
 14. In the `financial-copilot` header, click **Open Folder** and confirm Windows Explorer opens `C:\Users\Reid\Documents\Programming\financial-copilot`.
-15. Click **Settings** in the top-right header. Under **DEFAULT IDE**, confirm your installed IDEs (e.g., **VS Code**, **Antigravity**, **Antigravity IDE**, **Devin**, **Cursor**, **Windsurf**, **Kiro**) show green detected dots alongside **Custom IDE**.
-16. Select **Antigravity** (or **Devin** / **Custom IDE**), click **Save Changes**, and press `Esc` to close Settings. Confirm the project header button label updates from **VS Code** to the selected IDE name.
+15. Click **Settings** in the top-right header. Under **DEFAULT IDE**, confirm your installed IDEs (e.g., **VS Code**, **Antigravity**, **Antigravity IDE**, **Devin**, **Cursor**, **Windsurf**, **Kiro**) display their native Windows app icons and green detected dots alongside **Custom IDE**.
+16. Select **Antigravity** (or **Devin** / **Custom IDE**), click **Save Changes**, and press `Esc` to close Settings. Confirm the project header button updates to both the selected IDE's native app icon and name.
 17. Click the updated IDE button in the project header and confirm the selected IDE launches with the project folder.
 18. Reopen **Settings**, confirm `C:\Users\Reid\Documents\Programming` is listed under **PROJECT ROOT FOLDERS**, and press `Esc` to close.
 19. In Edge or Chrome's address bar at `http://localhost:4111`, click the **Install Dev Launcher** icon to install it as a standalone desktop PWA window.

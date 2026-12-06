@@ -2,7 +2,8 @@ import express, { type Request, type Response } from 'express';
 import type { LauncherSettings, ServerEvent } from '../../shared/types.js';
 import { saveSettings } from './config.js';
 import type { ProcessManager } from './processManager.js';
-import { openFolder, openInIde } from './systemActions.js';
+import { getIdeIconPng, openFolder, openInIde } from './systemActions.js';
+import type { IdePresetId } from '../../shared/types.js';
 
 export interface RouteDeps {
   processManager: ProcessManager;
@@ -151,6 +152,22 @@ export function createApiRouter(deps: RouteDeps): express.Router {
 
   router.post('/projects/:id/open-ide', handleOpenIde);
   router.post('/projects/:id/open-vscode', handleOpenIde);
+
+  router.get('/ide-icon/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id) as IdePresetId;
+    try {
+      const png = await getIdeIconPng(id, deps.getSettings());
+      if (!png) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', id === 'custom' ? 'no-cache' : 'public, max-age=86400');
+      res.send(png);
+    } catch {
+      res.status(404).end();
+    }
+  });
 
   router.get('/settings', (_req: Request, res: Response) => {
     res.json(deps.getSettings());

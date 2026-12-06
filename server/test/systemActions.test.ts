@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadSettings, saveSettings } from '../src/config.js';
 import {
   getAvailableIdes,
+  getIdeIconPng,
   openFolder,
   openInIde,
   resolveIdeExecutable,
@@ -80,5 +81,15 @@ describe('systemActions & IDE configuration', () => {
     );
     const reloaded = loadSettings(dir);
     expect(reloaded.idePreset).toBe('antigravity');
+  });
+
+  it('extracts a valid PNG icon buffer from an installed Windows IDE executable', async () => {
+    const installed = getAvailableIdes().find((i) => i.id !== 'custom' && i.installed);
+    if (!installed || process.platform !== 'win32') return;
+    expect(installed.iconUrl).toBe(`/api/ide-icon/${installed.id}`);
+    const png = await getIdeIconPng(installed.id);
+    expect(png).not.toBeNull();
+    // Verify PNG magic signature 89 50 4E 47
+    expect(png!.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   });
 });

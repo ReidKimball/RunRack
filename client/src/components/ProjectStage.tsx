@@ -1,11 +1,13 @@
-import { Code2, FolderOpen, Play, RotateCw, Square } from 'lucide-react';
+import { FolderOpen, Play, RotateCw, Square } from 'lucide-react';
 import type { LogEntry, ProjectState, ServiceState } from '../../../shared/types';
+import { IdeIcon } from './IdeIcon';
 import { LogConsole } from './LogConsole';
 import { ServerCard } from './ServerCard';
 
 interface ProjectStageProps {
   project: ProjectState | null;
   ideLabel: string;
+  ideIconUrl?: string;
   logs: LogEntry[];
   activeLogTab: string;
   busyKeys: Set<string>;
@@ -23,6 +25,7 @@ interface ProjectStageProps {
 export function ProjectStage({
   project,
   ideLabel,
+  ideIconUrl,
   logs,
   activeLogTab,
   busyKeys,
@@ -168,7 +171,7 @@ export function ProjectStage({
                 color: 'var(--text-secondary)',
               }}
             >
-              <Code2 className="w-4 h-4" style={{ color: 'var(--accent-cyan)' }} />
+              <IdeIcon iconUrl={ideIconUrl} size={16} />
               <span>{ideLabel}</span>
             </button>
           </div>

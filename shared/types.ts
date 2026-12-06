@@ -61,6 +61,7 @@ export interface IdeOption {
   label: string;
   installed: boolean;
   resolvedPath?: string;
+  iconUrl?: string;
 }
 
 export interface LauncherSettings {

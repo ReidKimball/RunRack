@@ -210,18 +210,26 @@ export function App() {
       .catch(showError);
   };
 
-  const activeIdeLabel = useMemo(() => {
-    if (!settings) return 'VS Code';
+  const activeIdeMeta = useMemo(() => {
+    if (!settings) return { label: 'VS Code', iconUrl: undefined as string | undefined };
     if (settings.idePreset === 'custom') {
-      return settings.customIdeName?.trim() || 'Custom IDE';
+      const cmd = settings.customIdeCommand?.trim();
+      return {
+        label: settings.customIdeName?.trim() || 'Custom IDE',
+        iconUrl: cmd ? `/api/ide-icon/custom?v=${encodeURIComponent(cmd)}` : undefined,
+      };
     }
-    return availableIdes.find((i) => i.id === settings.idePreset)?.label ?? 'VS Code';
+    const found = availableIdes.find((i) => i.id === settings.idePreset);
+    return {
+      label: found?.label ?? 'VS Code',
+      iconUrl: found?.iconUrl,
+    };
   }, [settings, availableIdes]);
 
   const handleOpenIde = (id: string) => {
     void api
       .openIde(id)
-      .then((res) => showToast(`Opening in ${res.label || activeIdeLabel}…`, 'info'))
+      .then((res) => showToast(`Opening in ${res.label || activeIdeMeta.label}…`, 'info'))
       .catch(showError);
   };
 
@@ -290,7 +298,8 @@ export function App() {
 
         <ProjectStage
           project={selectedProject}
-          ideLabel={activeIdeLabel}
+          ideLabel={activeIdeMeta.label}
+          ideIconUrl={activeIdeMeta.iconUrl}
           logs={selectedLogs}
           activeLogTab={activeLogTab}
           busyKeys={busyKeys}

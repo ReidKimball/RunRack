@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FolderPlus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { IdeOption, IdePresetId, LauncherSettings } from '../../../shared/types';
+import { IdeIcon } from './IdeIcon';
 
 interface SettingsModalProps {
   open: boolean;
@@ -155,7 +156,7 @@ export function SettingsModal({
               Default IDE
             </label>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {availableIdes.map((ide) => {
                 const selected = ide.id === idePreset;
                 return (
@@ -171,7 +172,10 @@ export function SettingsModal({
                     }}
                     title={ide.resolvedPath ?? ide.label}
                   >
-                    <span className="text-xs font-medium truncate">{ide.label}</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <IdeIcon iconUrl={ide.iconUrl} size={16} />
+                      <span className="text-xs font-medium truncate">{ide.label}</span>
+                    </span>
                     {ide.id !== 'custom' && ide.installed && (
                       <span
                         className="w-1.5 h-1.5 rounded-full shrink-0"

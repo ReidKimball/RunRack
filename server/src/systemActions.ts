@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import type { IdeOption, IdePresetId, LauncherSettings } from '../../shared/types.js';
+
+const iconCache = new Map<string, Buffer | null>();
 
 interface IdePresetSpec {
   id: Exclude<IdePresetId, 'custom'>;
@@ -105,6 +107,7 @@ export function getAvailableIdes(): IdeOption[] {
       label: preset.label,
       installed: Boolean(resolvedPath),
       resolvedPath,
+      iconUrl: resolvedPath ? `/api/ide-icon/${preset.id}` : undefined,
     };
   });
 
@@ -115,6 +118,72 @@ export function getAvailableIdes(): IdeOption[] {
   });
 
   return options;
+}
+
+export function extractExeIconPng(exePath: string): Promise<Buffer | null> {
+  const normalized = path.normalize(exePath);
+  if (iconCache.has(normalized)) {
+    return Promise.resolve(iconCache.get(normalized) ?? null);
+  }
+  if (process.platform !== 'win32' || !fs.existsSync(normalized)) {
+    iconCache.set(normalized, null);
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve) => {
+    const escapedPath = normalized.replace(/'/g, "''");
+    const psScript = [
+      'Add-Type -AssemblyName System.Drawing;',
+      `$p = '${escapedPath}';`,
+      '$icon = [System.Drawing.Icon]::ExtractAssociatedIcon($p);',
+      'if ($null -eq $icon) { exit 1 }',
+      '$bmp = $icon.ToBitmap();',
+      '$ms = New-Object System.IO.MemoryStream;',
+      '$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png);',
+      '[Convert]::ToBase64String($ms.ToArray());',
+      '$ms.Dispose(); $bmp.Dispose(); $icon.Dispose();',
+    ].join(' ');
+
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { windowsHide: true, timeout: 6000, maxBuffer: 1024 * 1024 },
+      (err, stdout) => {
+        const b64 = (stdout ?? '').trim();
+        if (err || !b64) {
+          iconCache.set(normalized, null);
+          resolve(null);
+          return;
+        }
+        try {
+          const buf = Buffer.from(b64, 'base64');
+          const isPng = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+          const result = isPng ? buf : null;
+          iconCache.set(normalized, result);
+          resolve(result);
+        } catch {
+          iconCache.set(normalized, null);
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
+export async function getIdeIconPng(
+  idePreset: IdePresetId,
+  settings?: Pick<LauncherSettings, 'customIdeCommand'>
+): Promise<Buffer | null> {
+  if (idePreset === 'custom') {
+    const raw = (settings?.customIdeCommand ?? '').trim().replace(/^"|"$/g, '');
+    if (raw && fs.existsSync(raw)) {
+      return extractExeIconPng(raw);
+    }
+    return null;
+  }
+  const available = getAvailableIdes().find((i) => i.id === idePreset);
+  if (!available?.resolvedPath) return null;
+  return extractExeIconPng(available.resolvedPath);
 }
 
 export function resolveIdeExecutable(settings: Pick<LauncherSettings, 'idePreset' | 'customIdeName' | 'customIdeCommand'>): {

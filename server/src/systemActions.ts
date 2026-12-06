@@ -405,18 +405,32 @@ export interface TerminalLaunchSpec {
   windowsHide?: boolean;
 }
 
+/**
+ * Checks if a path exists, including Windows Store App Execution Aliases (0-byte
+ * NTFS reparse points like `WindowsApps\wt.exe`) where `fs.existsSync` returns false.
+ */
+function pathEntryExists(p: string): boolean {
+  if (fs.existsSync(p)) return true;
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveTerminalLaunch(
   targetPath: string,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-  existsSyncImpl: (p: string) => boolean = (p) => fs.existsSync(p)
+  existsSyncImpl: (p: string) => boolean = pathEntryExists
 ): TerminalLaunchSpec {
   if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA ?? path.win32.join(os.homedir(), 'AppData', 'Local');
     const wtPath = path.win32.join(localAppData, 'Microsoft', 'WindowsApps', 'wt.exe');
     if (existsSyncImpl(wtPath)) {
       // wt.exe in WindowsApps is a 0-byte UWP App Execution Alias; launch via `cmd /c start ""`
-      // so Windows ShellExecute resolves the alias and focuses the new Windows Terminal window.
+      // so Windows ShellExecute resolves the alias and respects the user's default WT profile.
       return {
         label: 'Windows Terminal',
         command: 'cmd.exe',
@@ -425,15 +439,20 @@ export function resolveTerminalLaunch(
         windowsHide: true,
       };
     }
+
+    const programFiles = env.ProgramFiles ?? 'C:\\Program Files';
+    const pwshPath = path.win32.join(programFiles, 'PowerShell', '7', 'pwsh.exe');
+    const hasPwsh = existsSyncImpl(pwshPath);
+    const shellExe = hasPwsh ? pwshPath : 'powershell.exe';
     const escaped = targetPath.replace(/'/g, "''");
     return {
-      label: 'PowerShell',
+      label: hasPwsh ? 'PowerShell 7' : 'PowerShell',
       command: 'cmd.exe',
       args: [
         '/c',
         'start',
         '',
-        'powershell.exe',
+        shellExe,
         '-NoExit',
         '-Command',
         `Set-Location -LiteralPath '${escaped}'`,

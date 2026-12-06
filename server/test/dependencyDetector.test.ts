@@ -266,6 +266,16 @@ describe('resolveTerminalLaunch (cross-platform)', () => {
       windowsHide: true,
     });
 
+    const pwshPath = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+    const pwshSpec = resolveTerminalLaunch(
+      'C:\\Users\\Reid\\Projects\\demo',
+      'win32',
+      { LOCALAPPDATA: 'C:\\Users\\Reid\\AppData\\Local', ProgramFiles: 'C:\\Program Files' },
+      (p) => p === pwshPath
+    );
+    expect(pwshSpec.label).toBe('PowerShell 7');
+    expect(pwshSpec.args).toContain(pwshPath);
+
     const psSpec = resolveTerminalLaunch(
       "C:\\Users\\Reid\\O'Connor\\demo",
       'win32',

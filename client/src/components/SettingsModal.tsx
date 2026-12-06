@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { FolderPlus, RefreshCw, Trash2, X } from 'lucide-react';
-import type { LauncherSettings } from '../../../shared/types';
+import type { IdeOption, IdePresetId, LauncherSettings } from '../../../shared/types';
 
 interface SettingsModalProps {
   open: boolean;
   settings: LauncherSettings | null;
+  availableIdes: IdeOption[];
   projectCount: number;
   onClose: () => void;
   onSaveSettings: (next: LauncherSettings) => Promise<void>;
@@ -14,6 +15,7 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   settings,
+  availableIdes,
   projectCount,
   onClose,
   onSaveSettings,
@@ -21,6 +23,9 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [folders, setFolders] = useState<string[]>([]);
   const [newFolder, setNewFolder] = useState('');
+  const [idePreset, setIdePreset] = useState<IdePresetId>('vscode');
+  const [customIdeName, setCustomIdeName] = useState('');
+  const [customIdeCommand, setCustomIdeCommand] = useState('');
   const [saving, setSaving] = useState(false);
   const [rescanning, setRescanning] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -28,6 +33,9 @@ export function SettingsModal({
   useEffect(() => {
     if (open && settings) {
       setFolders(settings.rootFolders);
+      setIdePreset(settings.idePreset ?? 'vscode');
+      setCustomIdeName(settings.customIdeName ?? '');
+      setCustomIdeCommand(settings.customIdeCommand ?? '');
       setNewFolder('');
       setStatusMsg(null);
     }
@@ -47,6 +55,8 @@ export function SettingsModal({
 
   if (!open || !settings) return null;
 
+  const customCommandInvalid = idePreset === 'custom' && customIdeCommand.trim().length === 0;
+
   const handleAddFolder = () => {
     const trimmed = newFolder.trim();
     if (!trimmed) return;
@@ -61,12 +71,18 @@ export function SettingsModal({
   };
 
   const handleSave = async () => {
-    if (folders.length === 0) return;
+    if (folders.length === 0 || customCommandInvalid) return;
     setSaving(true);
     setStatusMsg(null);
     try {
-      await onSaveSettings({ ...settings, rootFolders: folders });
-      setStatusMsg('Saved and rescanned projects.');
+      await onSaveSettings({
+        ...settings,
+        rootFolders: folders,
+        idePreset,
+        customIdeName: customIdeName.trim(),
+        customIdeCommand: customIdeCommand.trim(),
+      });
+      setStatusMsg('Settings saved.');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Failed to save settings');
     } finally {
@@ -85,6 +101,8 @@ export function SettingsModal({
     }
   };
 
+  const selectedIdeMeta = availableIdes.find((i) => i.id === idePreset);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -92,7 +110,7 @@ export function SettingsModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-xl border overflow-hidden"
+        className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl border overflow-hidden"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
@@ -102,7 +120,7 @@ export function SettingsModal({
       >
         {/* Header */}
         <div
-          className="px-5 py-4 border-b flex items-center justify-between"
+          className="px-5 py-4 border-b flex items-center justify-between shrink-0"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div>
@@ -126,7 +144,86 @@ export function SettingsModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-5">
+        <div className="p-5 space-y-5 overflow-y-auto">
+          {/* Default IDE Selector */}
+          <div className="space-y-2.5">
+            <label
+              htmlFor="default-ide-select"
+              className="block text-xs font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Default IDE
+            </label>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {availableIdes.map((ide) => {
+                const selected = ide.id === idePreset;
+                return (
+                  <button
+                    key={ide.id}
+                    type="button"
+                    onClick={() => setIdePreset(ide.id)}
+                    className="px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer flex items-center justify-between gap-1.5"
+                    style={{
+                      backgroundColor: selected ? 'var(--accent-cyan-soft)' : 'var(--bg-input)',
+                      borderColor: selected ? 'var(--accent-cyan-border)' : 'var(--border-subtle)',
+                      color: selected ? 'var(--accent-cyan)' : 'var(--text-primary)',
+                    }}
+                    title={ide.resolvedPath ?? ide.label}
+                  >
+                    <span className="text-xs font-medium truncate">{ide.label}</span>
+                    {ide.id !== 'custom' && ide.installed && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: 'var(--accent-emerald)' }}
+                        title="Detected on this machine"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {idePreset !== 'custom' && selectedIdeMeta?.resolvedPath && (
+              <p
+                className="text-[11px] font-mono truncate"
+                style={{ color: 'var(--text-muted)' }}
+                title={selectedIdeMeta.resolvedPath}
+              >
+                Detected: {selectedIdeMeta.resolvedPath}
+              </p>
+            )}
+
+            {idePreset === 'custom' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                <input
+                  type="text"
+                  value={customIdeName}
+                  onChange={(e) => setCustomIdeName(e.target.value)}
+                  placeholder="Button label (e.g. Zed)"
+                  className="h-9 px-3 rounded-lg border text-xs outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={customIdeCommand}
+                  onChange={(e) => setCustomIdeCommand(e.target.value)}
+                  placeholder="Executable path or CLI (e.g. C:\...\zed.exe)"
+                  className="sm:col-span-2 h-9 px-3 rounded-lg border text-xs font-mono outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
           {/* Root Folders */}
           <div className="space-y-2.5">
             <label
@@ -231,24 +328,6 @@ export function SettingsModal({
             </button>
           </div>
 
-          {/* PWA Install Note */}
-          <div
-            className="p-3.5 rounded-lg border text-xs space-y-1"
-            style={{
-              backgroundColor: 'var(--bg-input)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <div className="font-medium" style={{ color: 'var(--text-primary)' }}>
-              Install as Desktop App (PWA)
-            </div>
-            <p className="leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              In Edge or Chrome, click the <strong>Install Dev Launcher</strong> icon in the address
-              bar to pin it as a standalone Windows app window.
-            </p>
-          </div>
-
           {statusMsg && (
             <div className="text-xs font-medium" style={{ color: 'var(--accent-emerald)' }}>
               {statusMsg}
@@ -258,7 +337,7 @@ export function SettingsModal({
 
         {/* Footer */}
         <div
-          className="px-5 py-3.5 border-t flex items-center justify-end gap-2"
+          className="px-5 py-3.5 border-t flex items-center justify-end gap-2 shrink-0"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <button
@@ -275,7 +354,7 @@ export function SettingsModal({
           </button>
           <button
             type="button"
-            disabled={saving || folders.length === 0}
+            disabled={saving || folders.length === 0 || customCommandInvalid}
             onClick={() => void handleSave()}
             className="h-9 px-4 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
             style={{

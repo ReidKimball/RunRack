@@ -46,15 +46,36 @@ export interface ProjectState {
   source: 'auto' | 'mprocs' | 'manifest';
 }
 
+export type IdePresetId =
+  | 'vscode'
+  | 'antigravity'
+  | 'antigravity-ide'
+  | 'devin'
+  | 'cursor'
+  | 'windsurf'
+  | 'kiro'
+  | 'custom';
+
+export interface IdeOption {
+  id: IdePresetId;
+  label: string;
+  installed: boolean;
+  resolvedPath?: string;
+}
+
 export interface LauncherSettings {
   rootFolders: string[];
   ignoredFolders: string[];
   port: number;
+  idePreset: IdePresetId;
+  customIdeName?: string;
+  customIdeCommand?: string;
 }
 
 export interface SnapshotPayload {
   projects: ProjectState[];
   settings: LauncherSettings;
+  availableIdes: IdeOption[];
   totalRunningProjects: number;
   totalRunningServices: number;
   totalMemoryMb: number;

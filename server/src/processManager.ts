@@ -9,6 +9,7 @@ import type {
   ServiceState,
   SnapshotPayload,
 } from '../../shared/types.js';
+import { getAvailableIdes } from './systemActions.js';
 
 const MAX_LOGS_PER_SERVICE = 500;
 const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -328,6 +329,7 @@ export class ProcessManager extends EventEmitter {
     return {
       projects: list,
       settings: this.settings,
+      availableIdes: getAvailableIdes(),
       totalRunningProjects,
       totalRunningServices,
       totalMemoryMb,

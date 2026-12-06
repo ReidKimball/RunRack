@@ -79,7 +79,7 @@ server.listen(${port}, '127.0.0.1', () => {
     );
 
     const pm = new ProcessManager(
-      { rootFolders: [dir], ignoredFolders: [], port: 4111 },
+      { rootFolders: [dir], ignoredFolders: [], port: 4111, idePreset: 'vscode' },
       false
     );
     managers.push(pm);

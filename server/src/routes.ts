@@ -2,7 +2,7 @@ import express, { type Request, type Response } from 'express';
 import type { LauncherSettings, ServerEvent } from '../../shared/types.js';
 import { saveSettings } from './config.js';
 import type { ProcessManager } from './processManager.js';
-import { openFolder, openInVsCode } from './systemActions.js';
+import { openFolder, openInIde } from './systemActions.js';
 
 export interface RouteDeps {
   processManager: ProcessManager;
@@ -135,19 +135,22 @@ export function createApiRouter(deps: RouteDeps): express.Router {
     }
   });
 
-  router.post('/projects/:id/open-vscode', (req: Request, res: Response) => {
+  const handleOpenIde = (req: Request, res: Response) => {
     const project = deps.processManager.getProject(String(req.params.id));
     if (!project) {
       res.status(404).json({ error: 'Project not found' });
       return;
     }
     try {
-      openInVsCode(project.path);
-      res.json({ ok: true });
+      const { label } = openInIde(project.path, deps.getSettings());
+      res.json({ ok: true, label });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Open VS Code failed' });
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Open IDE failed' });
     }
-  });
+  };
+
+  router.post('/projects/:id/open-ide', handleOpenIde);
+  router.post('/projects/:id/open-vscode', handleOpenIde);
 
   router.get('/settings', (_req: Request, res: Response) => {
     res.json(deps.getSettings());
@@ -163,6 +166,13 @@ export function createApiRouter(deps: RouteDeps): express.Router {
           ? body.ignoredFolders
           : current.ignoredFolders,
         port: typeof body.port === 'number' ? body.port : current.port,
+        idePreset: body.idePreset ?? current.idePreset,
+        customIdeName:
+          typeof body.customIdeName === 'string' ? body.customIdeName : current.customIdeName,
+        customIdeCommand:
+          typeof body.customIdeCommand === 'string'
+            ? body.customIdeCommand
+            : current.customIdeCommand,
       };
       const saved = saveSettings(next, deps.dataDir);
       await deps.onSettingsUpdated(saved);

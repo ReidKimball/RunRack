@@ -92,12 +92,14 @@ npm start
 12. Click the single clockwise restart arrow (`↻`) on the **client** card and confirm only the client service restarts cleanly.
 13. Click **Stop All** on the **RUNNING · 1** sidebar header. Confirm both services stop cleanly and the sidebar returns to **RUNNING · 0** with **No active servers**.
 
-### Verify OS shortcuts, Settings, and PWA installation
+### Verify OS shortcuts, configurable Default IDE, Settings, and PWA installation
 
 14. In the `financial-copilot` header, click **Open Folder** and confirm Windows Explorer opens `C:\Users\Reid\Documents\Programming\financial-copilot`.
-15. Click **VS Code** and confirm VS Code opens the project folder.
-16. Click **Settings** in the top-right header. Confirm `C:\Users\Reid\Documents\Programming` is listed under **PROJECT ROOT FOLDERS** and press `Esc` to verify the modal closes.
-17. In Edge or Chrome's address bar at `http://localhost:4111`, click the **Install Dev Launcher** icon to install it as a standalone desktop PWA window.
+15. Click **Settings** in the top-right header. Under **DEFAULT IDE**, confirm your installed IDEs (e.g., **VS Code**, **Antigravity**, **Antigravity IDE**, **Devin**, **Cursor**, **Windsurf**, **Kiro**) show green detected dots alongside **Custom IDE**.
+16. Select **Antigravity** (or **Devin** / **Custom IDE**), click **Save Changes**, and press `Esc` to close Settings. Confirm the project header button label updates from **VS Code** to the selected IDE name.
+17. Click the updated IDE button in the project header and confirm the selected IDE launches with the project folder.
+18. Reopen **Settings**, confirm `C:\Users\Reid\Documents\Programming` is listed under **PROJECT ROOT FOLDERS**, and press `Esc` to close.
+19. In Edge or Chrome's address bar at `http://localhost:4111`, click the **Install Dev Launcher** icon to install it as a standalone desktop PWA window.
 
 ## Handoff
 

@@ -42,6 +42,7 @@ describe('discoverProjects', () => {
       rootFolders: [root],
       ignoredFolders: [],
       port: 4111,
+      idePreset: 'vscode',
     });
 
     expect(found).toHaveLength(1);
@@ -76,6 +77,7 @@ describe('discoverProjects', () => {
       rootFolders: [root],
       ignoredFolders: [],
       port: 4111,
+      idePreset: 'vscode',
     });
 
     expect(found).toHaveLength(1);
@@ -118,6 +120,7 @@ describe('discoverProjects', () => {
       rootFolders: [root],
       ignoredFolders: ['_backups'],
       port: 4111,
+      idePreset: 'vscode',
     });
 
     expect(found.map((p) => p.name)).toEqual(['alpha-mprocs', 'beta-manifest']);

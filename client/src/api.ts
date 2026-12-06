@@ -67,10 +67,13 @@ export const api = {
     apiJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/open-folder`, {
       method: 'POST',
     }),
-  openVsCode: (projectId: string) =>
-    apiJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/open-vscode`, {
-      method: 'POST',
-    }),
+  openIde: (projectId: string) =>
+    apiJson<{ ok: boolean; label: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/open-ide`,
+      {
+        method: 'POST',
+      }
+    ),
 
   updateSettings: (settings: Partial<LauncherSettings>) =>
     apiJson<SnapshotPayload>('/api/settings', {

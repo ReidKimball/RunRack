@@ -5,6 +5,7 @@ import { ServerCard } from './ServerCard';
 
 interface ProjectStageProps {
   project: ProjectState | null;
+  ideLabel: string;
   logs: LogEntry[];
   activeLogTab: string;
   busyKeys: Set<string>;
@@ -16,11 +17,12 @@ interface ProjectStageProps {
   onToggleService: (projectId: string, service: ServiceState) => void;
   onRestartService: (projectId: string, service: ServiceState) => void;
   onOpenFolder: (id: string) => void;
-  onOpenVsCode: (id: string) => void;
+  onOpenIde: (id: string) => void;
 }
 
 export function ProjectStage({
   project,
+  ideLabel,
   logs,
   activeLogTab,
   busyKeys,
@@ -32,7 +34,7 @@ export function ProjectStage({
   onToggleService,
   onRestartService,
   onOpenFolder,
-  onOpenVsCode,
+  onOpenIde,
 }: ProjectStageProps) {
   if (!project) {
     return (
@@ -159,15 +161,15 @@ export function ProjectStage({
 
             <button
               type="button"
-              onClick={() => onOpenVsCode(project.id)}
-              title={`Open ${project.name} in VS Code`}
+              onClick={() => onOpenIde(project.id)}
+              title={`Open ${project.name} in ${ideLabel}`}
               className="h-9 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--bg-surface-hover)]"
               style={{
                 color: 'var(--text-secondary)',
               }}
             >
               <Code2 className="w-4 h-4" style={{ color: 'var(--accent-cyan)' }} />
-              <span>VS Code</span>
+              <span>{ideLabel}</span>
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  IdeOption,
   LauncherSettings,
   LogEntry,
   ProjectState,
@@ -28,6 +29,7 @@ export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
   const [projects, setProjects] = useState<ProjectState[]>([]);
   const [settings, setSettings] = useState<LauncherSettings | null>(null);
+  const [availableIdes, setAvailableIdes] = useState<IdeOption[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [activeLogTab, setActiveLogTab] = useState<string>('all');
   const [logsByProject, setLogsByProject] = useState<Record<string, LogEntry[]>>({});
@@ -70,6 +72,7 @@ export function App() {
         if (evt.type === 'snapshot') {
           setProjects(evt.data.projects);
           setSettings(evt.data.settings);
+          setAvailableIdes(evt.data.availableIdes ?? []);
           setSelectedProjectId((current) => {
             if (current && evt.data.projects.some((p) => p.id === current)) return current;
             const firstRunning = evt.data.projects.find((p) => p.runningCount > 0);
@@ -207,10 +210,18 @@ export function App() {
       .catch(showError);
   };
 
-  const handleOpenVsCode = (id: string) => {
+  const activeIdeLabel = useMemo(() => {
+    if (!settings) return 'VS Code';
+    if (settings.idePreset === 'custom') {
+      return settings.customIdeName?.trim() || 'Custom IDE';
+    }
+    return availableIdes.find((i) => i.id === settings.idePreset)?.label ?? 'VS Code';
+  }, [settings, availableIdes]);
+
+  const handleOpenIde = (id: string) => {
     void api
-      .openVsCode(id)
-      .then(() => showToast('Opening project in VS Code…', 'info'))
+      .openIde(id)
+      .then((res) => showToast(`Opening in ${res.label || activeIdeLabel}…`, 'info'))
       .catch(showError);
   };
 
@@ -218,12 +229,14 @@ export function App() {
     const snap = await api.updateSettings(next);
     setProjects(snap.projects);
     setSettings(snap.settings);
+    setAvailableIdes(snap.availableIdes ?? []);
   };
 
   const handleRescan = async () => {
     const snap = await api.rescan();
     setProjects(snap.projects);
     setSettings(snap.settings);
+    setAvailableIdes(snap.availableIdes ?? []);
   };
 
   return (
@@ -277,6 +290,7 @@ export function App() {
 
         <ProjectStage
           project={selectedProject}
+          ideLabel={activeIdeLabel}
           logs={selectedLogs}
           activeLogTab={activeLogTab}
           busyKeys={busyKeys}
@@ -288,7 +302,7 @@ export function App() {
           onToggleService={handleToggleService}
           onRestartService={handleRestartService}
           onOpenFolder={handleOpenFolder}
-          onOpenVsCode={handleOpenVsCode}
+          onOpenIde={handleOpenIde}
         />
       </div>
 
@@ -304,6 +318,7 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        availableIdes={availableIdes}
         projectCount={projects.length}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={handleSaveSettings}

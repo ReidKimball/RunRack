@@ -61,4 +61,7 @@ Issues: [REI-831](https://linear.app/reid-kimball/issue/REI-831/fix-opening-proj
 
 ## Handoff
 
-*(Pending PR and Linear `In Review` transition.)*
+- **Branch:** `fix-t3code-open-project` (pushed to `origin`)
+- **Pull Request:** [#2](https://github.com/ReidKimball/Dev-Launcher/pull/2)
+- **Linear Issue:** [REI-831](https://linear.app/reid-kimball/issue/REI-831/fix-opening-projects-in-t3-code-via-t3-app-cli-add-built-in-t3-code) — verified **`In Review`**
+- **Windows Installer:** `C:\Users\Reid\Documents\Programming\dev launcher\release\Dev Launcher Setup 2.0.0.exe`

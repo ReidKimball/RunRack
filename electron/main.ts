@@ -5,6 +5,7 @@ import { app, BrowserWindow, Menu, nativeImage, shell, Tray } from 'electron';
 import type { ServerEvent } from '../shared/types.js';
 import { loadSettings } from '../server/src/config.js';
 import { createDevLauncherApp, type AppInstance } from '../server/src/index.js';
+import { hydrateShellPath } from '../server/src/shellEnv.js';
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -269,6 +270,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    hydrateShellPath();
     installMacAppMenu();
     boundPort = await startBackendServer();
     const settings = appInstance?.getSettings();

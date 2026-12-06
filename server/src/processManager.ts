@@ -15,6 +15,7 @@ import {
   findProcessOnPort,
   type ManagedProcessInfo,
 } from './portScanner.js';
+import { detectMissingCommand, formatMissingCommandHint } from './shellEnv.js';
 
 const MAX_LOGS_PER_SERVICE = 500;
 const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -25,9 +26,12 @@ interface RunningHandle {
   projectId: string;
   serviceId: string;
   serviceName: string;
+  command: string;
   startedAt: number;
   promoteTimer?: NodeJS.Timeout;
   stoppingIntentional: boolean;
+  recentLines: string[];
+  missingCommandHintEmitted?: boolean;
 }
 
 function stripAnsi(text: string): string {
@@ -535,8 +539,10 @@ export class ProcessManager extends EventEmitter {
       projectId,
       serviceId,
       serviceName: service.name,
+      command: service.command,
       startedAt,
       stoppingIntentional: false,
+      recentLines: [],
     };
 
     handle.promoteTimer = setTimeout(() => {
@@ -606,9 +612,11 @@ export class ProcessManager extends EventEmitter {
         }
         this.pushLog(projectId, serviceId, serviceName, 'system', `Stopped (exit ${code ?? 0})`);
       } else {
+        const missingCmd = detectMissingCommand(handle.recentLines, code, handle.command);
+        const hint = missingCmd ? formatMissingCommandHint(missingCmd) : null;
         if (live) {
           live.service.status = 'error';
-          live.service.lastError = `Exited with code ${code ?? 'unknown'}`;
+          live.service.lastError = hint ?? `Exited with code ${code ?? 'unknown'}`;
         }
         this.pushLog(
           projectId,
@@ -617,6 +625,10 @@ export class ProcessManager extends EventEmitter {
           'stderr',
           `Process exited with code ${code ?? 'unknown'}`
         );
+        if (hint && !handle.missingCommandHintEmitted) {
+          handle.missingCommandHintEmitted = true;
+          this.pushLog(projectId, serviceId, serviceName, 'system', `Hint: ${hint}`);
+        }
       }
       this.cleanupHandle(key, handle);
     });
@@ -631,9 +643,24 @@ export class ProcessManager extends EventEmitter {
   ): void {
     const clean = stripAnsi(rawLine).trim();
     if (!clean) return;
+    handle.recentLines.push(clean);
+    if (handle.recentLines.length > 15) {
+      handle.recentLines.shift();
+    }
     const live = this.getLiveService(handle.projectId, handle.serviceId);
     const serviceName = live?.service.name ?? handle.serviceName;
     this.pushLog(handle.projectId, handle.serviceId, serviceName, stream, rawLine);
+
+    if (!handle.stoppingIntentional && !handle.missingCommandHintEmitted && live) {
+      const missingCmd = detectMissingCommand([clean], null);
+      if (missingCmd) {
+        const hint = formatMissingCommandHint(missingCmd);
+        handle.missingCommandHintEmitted = true;
+        live.service.lastError = hint;
+        this.pushLog(handle.projectId, handle.serviceId, serviceName, 'system', `Hint: ${hint}`);
+        this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
+      }
+    }
 
     const key = this.serviceKey(handle.projectId, handle.serviceId);
     if (handle.stoppingIntentional || this.handles.get(key) !== handle || !live) return;

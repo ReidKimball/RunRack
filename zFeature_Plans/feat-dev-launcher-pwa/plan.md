@@ -64,17 +64,16 @@ Full architectural specification is documented in [architecture.md](file:///C:/U
 
 ## Manual testing
 
-### Open the app
+### Open the app (in your normal Windows desktop session)
 
-1. If Dev Launcher is not already running, start it from the project folder in PowerShell:
+1. Start Dev Launcher from **your own** Windows PowerShell terminal (so **Open Folder** and **VS Code** spawn on your visible desktop rather than an agent sandbox desktop), OR double-click `start-dev-launcher.vbs` in `C:\Users\Reid\Documents\Programming\dev launcher` to run it silently in the background:
 
 ```powershell
 cd "C:\Users\Reid\Documents\Programming\dev launcher"
-npm run build
 npm start
 ```
 
-2. Open `http://localhost:4111` in Microsoft Edge or Google Chrome (or inspect the already-open preview tab). Verify the page loads in Dark Mode with your auto-discovered projects under **PROJECTS** (and no port badges in that list).
+2. Open `http://localhost:4111` in Microsoft Edge or Google Chrome (or open your installed **Dev Launcher** PWA window and press `Ctrl+R`). Verify the page loads in Dark Mode with your auto-discovered projects under **PROJECTS** (and no port badges in that list).
 
 ### Verify single Light/Dark mode button and persistence
 

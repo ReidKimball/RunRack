@@ -35,7 +35,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connected, setConnected] = useState(true);
-  const [toastError, setToastError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; kind: 'error' | 'info' } | null>(null);
 
   // Sync theme attribute + browser theme-color meta
   useEffect(() => {
@@ -123,11 +123,21 @@ export function App() {
     };
   }, [selectedProjectId]);
 
-  const showError = useCallback((err: unknown) => {
-    const msg = err instanceof Error ? err.message : 'Action failed';
-    setToastError(msg);
-    window.setTimeout(() => setToastError((cur) => (cur === msg ? null : cur)), 4000);
+  const showToast = useCallback((message: string, kind: 'error' | 'info' = 'info') => {
+    setToast({ message, kind });
+    window.setTimeout(
+      () => setToast((cur) => (cur?.message === message ? null : cur)),
+      kind === 'error' ? 4000 : 2200
+    );
   }, []);
+
+  const showError = useCallback(
+    (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Action failed';
+      showToast(msg, 'error');
+    },
+    [showToast]
+  );
 
   const withBusy = useCallback(
     async (key: string, fn: () => Promise<unknown>) => {
@@ -191,11 +201,17 @@ export function App() {
   };
 
   const handleOpenFolder = (id: string) => {
-    void api.openFolder(id).catch(showError);
+    void api
+      .openFolder(id)
+      .then(() => showToast('Opened folder in Explorer', 'info'))
+      .catch(showError);
   };
 
   const handleOpenVsCode = (id: string) => {
-    void api.openVsCode(id).catch(showError);
+    void api
+      .openVsCode(id)
+      .then(() => showToast('Opening project in VS Code…', 'info'))
+      .catch(showError);
   };
 
   const handleSaveSettings = async (next: LauncherSettings) => {
@@ -232,17 +248,20 @@ export function App() {
         </div>
       )}
 
-      {toastError && (
+      {toast && (
         <div
           className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border text-xs font-medium"
           style={{
             backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--accent-red-border)',
-            color: 'var(--accent-red)',
+            borderColor:
+              toast.kind === 'error'
+                ? 'var(--accent-red-border)'
+                : 'var(--accent-emerald-border)',
+            color: toast.kind === 'error' ? 'var(--accent-red)' : 'var(--accent-emerald)',
             boxShadow: 'var(--shadow-modal)',
           }}
         >
-          {toastError}
+          {toast.message}
         </div>
       )}
 

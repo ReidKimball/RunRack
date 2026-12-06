@@ -66,4 +66,6 @@ Issues: [REI-843](https://linear.app/reid-kimball/issue/REI-843/add-native-open-
 
 ## Handoff
 
-*(Pending PR creation and Linear In Review update)*
+- **Branch:** `feat-terminal-and-dep-install` (pushed to `origin`)
+- **Pull Request:** [#6](https://github.com/ReidKimball/Dev-Launcher/pull/6)
+- **Linear Issue:** [REI-843](https://linear.app/reid-kimball/issue/REI-843/add-native-open-terminal-button-and-cross-ecosystem-1-click-install) — verified **`In Review`**

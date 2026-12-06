@@ -1,0 +1,671 @@
+import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import type {
+  LauncherSettings,
+  LogEntry,
+  LogLevel,
+  ProjectState,
+  ServerEvent,
+  ServiceState,
+  SnapshotPayload,
+} from '../../shared/types.js';
+
+const MAX_LOGS_PER_SERVICE = 500;
+const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+
+interface RunningHandle {
+  child: ChildProcess;
+  pid: number;
+  projectId: string;
+  serviceId: string;
+  startedAt: number;
+  promoteTimer?: NodeJS.Timeout;
+  stoppingIntentional: boolean;
+}
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_REGEX, '');
+}
+
+function formatTime(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+export function detectUrlFromLine(line: string): { port: number; url: string } | null {
+  const urlMatch = line.match(
+    /(https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{2,5}))(?:\/[^\s]*)?/i
+  );
+  if (urlMatch) {
+    const port = Number(urlMatch[2]);
+    if (port >= 80 && port <= 65535) {
+      const protocol = urlMatch[1].toLowerCase().startsWith('https') ? 'https' : 'http';
+      return { port, url: `${protocol}://localhost:${port}` };
+    }
+  }
+
+  const portMatch = line.match(
+    /(?:listening(?:\s+on)?(?:\s+port)?|running\s+on(?:\s+port)?|started\s+server\s+on(?:\s+port)?)\s*:?\s*(\d{2,5})\b/i
+  );
+  if (portMatch) {
+    const port = Number(portMatch[1]);
+    if (port >= 80 && port <= 65535) {
+      return { port, url: `http://localhost:${port}` };
+    }
+  }
+
+  return null;
+}
+
+function classifyLogLevel(line: string, stream: 'stdout' | 'stderr' | 'system'): LogLevel {
+  const lower = line.toLowerCase();
+  if (
+    lower.includes('error') ||
+    lower.includes('traceback') ||
+    lower.includes('eaddrinuse') ||
+    lower.includes('exception') ||
+    /\b5\d\d\b/.test(line)
+  ) {
+    return 'error';
+  }
+  if (lower.includes('warn') || /\b4\d\d\b/.test(line)) {
+    return 'warn';
+  }
+  if (
+    /\b20[014]\b/.test(line) ||
+    lower.includes('ready in') ||
+    lower.includes('application startup complete') ||
+    lower.includes('compiled successfully')
+  ) {
+    return 'success';
+  }
+  if (
+    stream === 'system' ||
+    lower.startsWith('info') ||
+    lower.includes('local:') ||
+    lower.includes('uvicorn running') ||
+    lower.includes('vite v') ||
+    lower.includes('next.js')
+  ) {
+    return 'info';
+  }
+  if (stream === 'stderr') return 'warn';
+  return 'plain';
+}
+
+function killProcessTreeWindows(pid: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (process.platform === 'win32') {
+      execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {
+        resolve();
+      });
+    } else {
+      try {
+        process.kill(-pid, 'SIGTERM');
+      } catch {
+        try {
+          process.kill(pid, 'SIGTERM');
+        } catch {
+          // already dead
+        }
+      }
+      resolve();
+    }
+  });
+}
+
+function queryProcessTreeMemoryMb(rootPids: number[]): Promise<Map<number, number>> {
+  return new Promise((resolve) => {
+    if (rootPids.length === 0 || process.platform !== 'win32') {
+      resolve(new Map());
+      return;
+    }
+
+    const psScript =
+      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize | ConvertTo-Json -Compress';
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { windowsHide: true, timeout: 4500, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout.trim()) {
+          resolve(new Map());
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout) as
+            | Array<{ ProcessId: number; ParentProcessId: number; WorkingSetSize: number }>
+            | { ProcessId: number; ParentProcessId: number; WorkingSetSize: number };
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          const childrenMap = new Map<number, number[]>();
+          const memByPid = new Map<number, number>();
+
+          for (const proc of list) {
+            if (!proc || typeof proc.ProcessId !== 'number') continue;
+            memByPid.set(proc.ProcessId, Number(proc.WorkingSetSize) || 0);
+            const arr = childrenMap.get(proc.ParentProcessId) ?? [];
+            arr.push(proc.ProcessId);
+            childrenMap.set(proc.ParentProcessId, arr);
+          }
+
+          const totals = new Map<number, number>();
+          for (const rootPid of rootPids) {
+            let bytes = 0;
+            const visited = new Set<number>();
+            const queue = [rootPid];
+            while (queue.length > 0) {
+              const cur = queue.shift()!;
+              if (visited.has(cur)) continue;
+              visited.add(cur);
+              bytes += memByPid.get(cur) ?? 0;
+              for (const childPid of childrenMap.get(cur) ?? []) {
+                if (!visited.has(childPid)) queue.push(childPid);
+              }
+            }
+            totals.set(rootPid, Math.round(bytes / (1024 * 1024)));
+          }
+          resolve(totals);
+        } catch {
+          resolve(new Map());
+        }
+      }
+    );
+  });
+}
+
+export class ProcessManager extends EventEmitter {
+  private projects = new Map<string, ProjectState>();
+  private handles = new Map<string, RunningHandle>(); // key: `${projectId}::${serviceId}`
+  private logs = new Map<string, LogEntry[]>(); // key: `${projectId}::${serviceId}`
+  private settings: LauncherSettings;
+  private logSeq = 1;
+  private pollTimer: NodeJS.Timeout | null = null;
+  private pollingInFlight = false;
+
+  constructor(settings: LauncherSettings, enableTelemetryPoll = true) {
+    super();
+    this.settings = settings;
+    if (enableTelemetryPoll) {
+      this.pollTimer = setInterval(() => {
+        void this.pollTelemetry();
+      }, 5000);
+      this.pollTimer.unref?.();
+    }
+  }
+
+  private serviceKey(projectId: string, serviceId: string): string {
+    return `${projectId}::${serviceId}`;
+  }
+
+  private recomputeProjectCounts(project: ProjectState): void {
+    project.totalCount = project.services.length;
+    project.runningCount = project.services.filter(
+      (s) => s.status === 'running' || s.status === 'starting'
+    ).length;
+  }
+
+  private emitEvent(event: ServerEvent): void {
+    this.emit('event', event);
+  }
+
+  private pushLog(
+    projectId: string,
+    serviceId: string,
+    serviceName: string,
+    stream: 'stdout' | 'stderr' | 'system',
+    rawLine: string
+  ): void {
+    const clean = stripAnsi(rawLine).replace(/\r/g, '').trimEnd();
+    if (!clean.trim()) return;
+
+    const entry: LogEntry = {
+      id: `log-${this.logSeq++}`,
+      projectId,
+      serviceId,
+      serviceName,
+      timestamp: formatTime(),
+      stream,
+      level: classifyLogLevel(clean, stream),
+      message: clean,
+    };
+
+    const key = this.serviceKey(projectId, serviceId);
+    const buf = this.logs.get(key) ?? [];
+    buf.push(entry);
+    if (buf.length > MAX_LOGS_PER_SERVICE) {
+      buf.splice(0, buf.length - MAX_LOGS_PER_SERVICE);
+    }
+    this.logs.set(key, buf);
+    this.emitEvent({ type: 'log', data: entry });
+  }
+
+  public updateSettings(settings: LauncherSettings): void {
+    this.settings = settings;
+  }
+
+  public syncDiscoveredProjects(discovered: ProjectState[]): void {
+    const nextMap = new Map<string, ProjectState>();
+
+    for (const incoming of discovered) {
+      const existing = this.projects.get(incoming.id);
+      if (!existing) {
+        nextMap.set(incoming.id, incoming);
+        continue;
+      }
+
+      // Preserve live runtime fields for any running or starting services
+      const mergedServices: ServiceState[] = incoming.services.map((incSvc) => {
+        const oldSvc = existing.services.find((s) => s.id === incSvc.id);
+        if (oldSvc && this.handles.has(this.serviceKey(incoming.id, incSvc.id))) {
+          return {
+            ...incSvc,
+            status: oldSvc.status,
+            pid: oldSvc.pid,
+            startedAt: oldSvc.startedAt,
+            uptimeSeconds: oldSvc.uptimeSeconds,
+            memoryMb: oldSvc.memoryMb,
+            detectedPort: oldSvc.detectedPort,
+            detectedUrl: oldSvc.detectedUrl,
+            lastExitCode: oldSvc.lastExitCode,
+            lastError: oldSvc.lastError,
+          };
+        }
+        return incSvc;
+      });
+
+      const merged: ProjectState = {
+        ...incoming,
+        services: mergedServices,
+      };
+      this.recomputeProjectCounts(merged);
+      nextMap.set(merged.id, merged);
+    }
+
+    // Keep any currently running projects even if temporarily missing from scan
+    for (const [id, existing] of this.projects.entries()) {
+      if (!nextMap.has(id) && existing.runningCount > 0) {
+        nextMap.set(id, existing);
+      }
+    }
+
+    this.projects = nextMap;
+    this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
+  }
+
+  public getProject(projectId: string): ProjectState | undefined {
+    return this.projects.get(projectId);
+  }
+
+  public getSnapshot(): SnapshotPayload {
+    const now = Date.now();
+    const list = Array.from(this.projects.values()).map((p) => {
+      const services = p.services.map((s) => ({
+        ...s,
+        uptimeSeconds:
+          s.startedAt && (s.status === 'running' || s.status === 'starting')
+            ? Math.max(0, Math.floor((now - s.startedAt) / 1000))
+            : undefined,
+      }));
+      return { ...p, services };
+    });
+
+    list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
+    let totalRunningProjects = 0;
+    let totalRunningServices = 0;
+    let totalMemoryMb = 0;
+
+    for (const p of list) {
+      if (p.runningCount > 0) totalRunningProjects++;
+      totalRunningServices += p.runningCount;
+      for (const s of p.services) {
+        if ((s.status === 'running' || s.status === 'starting') && typeof s.memoryMb === 'number') {
+          totalMemoryMb += s.memoryMb;
+        }
+      }
+    }
+
+    return {
+      projects: list,
+      settings: this.settings,
+      totalRunningProjects,
+      totalRunningServices,
+      totalMemoryMb,
+    };
+  }
+
+  public getLogs(projectId: string, serviceId?: string): LogEntry[] {
+    if (serviceId) {
+      return [...(this.logs.get(this.serviceKey(projectId, serviceId)) ?? [])];
+    }
+    const project = this.projects.get(projectId);
+    if (!project) return [];
+    const combined: LogEntry[] = [];
+    for (const svc of project.services) {
+      combined.push(...(this.logs.get(this.serviceKey(projectId, svc.id)) ?? []));
+    }
+    combined.sort((a, b) => {
+      const aNum = Number(a.id.slice(4));
+      const bNum = Number(b.id.slice(4));
+      return aNum - bNum;
+    });
+    return combined.slice(-MAX_LOGS_PER_SERVICE);
+  }
+
+  public clearLogs(projectId: string, serviceId?: string): void {
+    if (serviceId) {
+      this.logs.set(this.serviceKey(projectId, serviceId), []);
+    } else {
+      const project = this.projects.get(projectId);
+      if (project) {
+        for (const svc of project.services) {
+          this.logs.set(this.serviceKey(projectId, svc.id), []);
+        }
+      }
+    }
+    this.emitEvent({ type: 'logs-cleared', data: { projectId, serviceId } });
+  }
+
+  public async startService(projectId: string, serviceId: string): Promise<ProjectState> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    const service = project.services.find((s) => s.id === serviceId);
+    if (!service) throw new Error(`Service not found: ${serviceId}`);
+
+    const key = this.serviceKey(projectId, serviceId);
+    if (this.handles.has(key)) {
+      return project;
+    }
+
+    const startedAt = Date.now();
+    service.status = 'starting';
+    service.startedAt = startedAt;
+    service.uptimeSeconds = 0;
+    service.memoryMb = undefined;
+    service.detectedPort = undefined;
+    service.detectedUrl = undefined;
+    service.lastError = undefined;
+    service.lastExitCode = undefined;
+    this.recomputeProjectCounts(project);
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+
+    this.pushLog(projectId, serviceId, service.name, 'system', `Starting: ${service.command}`);
+
+    const child = spawn(service.command, {
+      shell: true,
+      cwd: service.cwd,
+      windowsHide: true,
+      detached: process.platform !== 'win32',
+      env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const pid = child.pid;
+    if (!pid) {
+      service.status = 'error';
+      service.lastError = 'Failed to spawn process';
+      this.recomputeProjectCounts(project);
+      this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      return project;
+    }
+
+    service.pid = pid;
+    const handle: RunningHandle = {
+      child,
+      pid,
+      projectId,
+      serviceId,
+      startedAt,
+      stoppingIntentional: false,
+    };
+
+    handle.promoteTimer = setTimeout(() => {
+      if (this.handles.get(key) === handle && service.status === 'starting') {
+        service.status = 'running';
+        this.recomputeProjectCounts(project);
+        this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      }
+    }, 1500);
+    handle.promoteTimer.unref?.();
+
+    this.handles.set(key, handle);
+    this.recomputeProjectCounts(project);
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+
+    const wireStream = (stream: 'stdout' | 'stderr', dataStream: NodeJS.ReadableStream | null) => {
+      if (!dataStream) return;
+      let remainder = '';
+      dataStream.setEncoding('utf-8');
+      dataStream.on('data', (chunk: string) => {
+        const text = remainder + chunk;
+        const lines = text.split(/\r?\n/);
+        remainder = lines.pop() ?? '';
+        for (const line of lines) {
+          this.handleOutputLine(project, service, handle, stream, line);
+        }
+      });
+      dataStream.on('end', () => {
+        if (remainder.trim()) {
+          this.handleOutputLine(project, service, handle, stream, remainder);
+          remainder = '';
+        }
+      });
+    };
+
+    wireStream('stdout', child.stdout);
+    wireStream('stderr', child.stderr);
+
+    child.on('error', (err) => {
+      service.status = 'error';
+      service.lastError = err.message;
+      this.pushLog(projectId, serviceId, service.name, 'stderr', `Process error: ${err.message}`);
+      this.cleanupHandle(key, handle, project, service);
+    });
+
+    child.on('exit', (code) => {
+      if (handle.promoteTimer) clearTimeout(handle.promoteTimer);
+      service.lastExitCode = code;
+      if (handle.stoppingIntentional || code === 0) {
+        service.status = 'stopped';
+        this.pushLog(projectId, serviceId, service.name, 'system', `Stopped (exit ${code ?? 0})`);
+      } else {
+        service.status = 'error';
+        service.lastError = `Exited with code ${code ?? 'unknown'}`;
+        this.pushLog(
+          projectId,
+          serviceId,
+          service.name,
+          'stderr',
+          `Process exited with code ${code ?? 'unknown'}`
+        );
+      }
+      this.cleanupHandle(key, handle, project, service);
+    });
+
+    return this.cloneProject(project);
+  }
+
+  private handleOutputLine(
+    project: ProjectState,
+    service: ServiceState,
+    handle: RunningHandle,
+    stream: 'stdout' | 'stderr',
+    rawLine: string
+  ): void {
+    const clean = stripAnsi(rawLine).trim();
+    if (!clean) return;
+    this.pushLog(project.id, service.id, service.name, stream, rawLine);
+
+    if (handle.stoppingIntentional) return;
+
+    const detected = detectUrlFromLine(clean);
+    let changed = false;
+    if (detected && (service.detectedPort !== detected.port || service.detectedUrl !== detected.url)) {
+      service.detectedPort = detected.port;
+      service.detectedUrl = detected.url;
+      changed = true;
+    }
+    if (service.status === 'starting' && detected) {
+      service.status = 'running';
+      changed = true;
+    }
+    if (changed) {
+      this.recomputeProjectCounts(project);
+      this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+    }
+  }
+
+  private cleanupHandle(
+    key: string,
+    handle: RunningHandle,
+    project: ProjectState,
+    service: ServiceState
+  ): void {
+    if (handle.promoteTimer) clearTimeout(handle.promoteTimer);
+    if (this.handles.get(key) === handle) {
+      this.handles.delete(key);
+    }
+    service.pid = undefined;
+    service.startedAt = undefined;
+    service.uptimeSeconds = undefined;
+    service.memoryMb = undefined;
+    service.detectedPort = undefined;
+    service.detectedUrl = undefined;
+    this.recomputeProjectCounts(project);
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+  }
+
+  public async stopService(projectId: string, serviceId: string): Promise<ProjectState> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    const service = project.services.find((s) => s.id === serviceId);
+    if (!service) throw new Error(`Service not found: ${serviceId}`);
+
+    const key = this.serviceKey(projectId, serviceId);
+    const handle = this.handles.get(key);
+    if (!handle) {
+      service.status = 'stopped';
+      service.lastError = undefined;
+      this.recomputeProjectCounts(project);
+      this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      return this.cloneProject(project);
+    }
+
+    handle.stoppingIntentional = true;
+    if (handle.promoteTimer) clearTimeout(handle.promoteTimer);
+    service.status = 'stopping';
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+
+    const exitPromise = new Promise<void>((resolve) => {
+      if (handle.child.exitCode !== null || handle.child.killed) {
+        resolve();
+        return;
+      }
+      const timeout = setTimeout(resolve, 4000);
+      timeout.unref?.();
+      handle.child.once('exit', () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+
+    await killProcessTreeWindows(handle.pid);
+    await exitPromise;
+
+    if (this.handles.get(key) === handle) {
+      service.status = 'stopped';
+      this.cleanupHandle(key, handle, project, service);
+    }
+
+    return this.cloneProject(project);
+  }
+
+  public async restartService(projectId: string, serviceId: string): Promise<ProjectState> {
+    await this.stopService(projectId, serviceId);
+    return this.startService(projectId, serviceId);
+  }
+
+  public async startProject(projectId: string): Promise<ProjectState> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    for (const svc of project.services) {
+      await this.startService(projectId, svc.id);
+    }
+    return this.cloneProject(project);
+  }
+
+  public async stopProject(projectId: string): Promise<ProjectState> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    await Promise.all(project.services.map((svc) => this.stopService(projectId, svc.id)));
+    return this.cloneProject(project);
+  }
+
+  public async restartProject(projectId: string): Promise<ProjectState> {
+    await this.stopProject(projectId);
+    return this.startProject(projectId);
+  }
+
+  public async stopAll(): Promise<SnapshotPayload> {
+    const activeHandles = Array.from(this.handles.values());
+    await Promise.all(
+      activeHandles.map((h) => this.stopService(h.projectId, h.serviceId))
+    );
+    return this.getSnapshot();
+  }
+
+  private async pollTelemetry(): Promise<void> {
+    if (this.pollingInFlight || this.handles.size === 0) return;
+    this.pollingInFlight = true;
+    try {
+      const handlesList = Array.from(this.handles.values());
+      const pids = handlesList.map((h) => h.pid);
+      const memMap = await queryProcessTreeMemoryMb(pids);
+      const now = Date.now();
+      const updatedProjects = new Set<string>();
+
+      for (const handle of handlesList) {
+        const project = this.projects.get(handle.projectId);
+        const service = project?.services.find((s) => s.id === handle.serviceId);
+        if (!project || !service) continue;
+        service.uptimeSeconds = Math.max(0, Math.floor((now - handle.startedAt) / 1000));
+        const mb = memMap.get(handle.pid);
+        if (typeof mb === 'number' && mb > 0) {
+          service.memoryMb = mb;
+        }
+        updatedProjects.add(project.id);
+      }
+
+      for (const projectId of updatedProjects) {
+        const project = this.projects.get(projectId);
+        if (project) {
+          this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+        }
+      }
+    } finally {
+      this.pollingInFlight = false;
+    }
+  }
+
+  private cloneProject(project: ProjectState): ProjectState {
+    const now = Date.now();
+    return {
+      ...project,
+      services: project.services.map((s) => ({
+        ...s,
+        uptimeSeconds:
+          s.startedAt && (s.status === 'running' || s.status === 'starting')
+            ? Math.max(0, Math.floor((now - s.startedAt) / 1000))
+            : undefined,
+      })),
+    };
+  }
+
+  public async shutdown(): Promise<void> {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    await this.stopAll();
+  }
+}

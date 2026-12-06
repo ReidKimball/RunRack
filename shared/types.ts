@@ -1,0 +1,67 @@
+export type ServiceStatus = 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
+
+export type LogLevel = 'info' | 'success' | 'warn' | 'error' | 'plain';
+
+export interface LogEntry {
+  id: string;
+  projectId: string;
+  serviceId: string;
+  serviceName: string;
+  timestamp: string; // HH:MM:SS
+  stream: 'stdout' | 'stderr' | 'system';
+  level: LogLevel;
+  message: string;
+}
+
+export interface ServiceDefinition {
+  id: string;
+  name: string; // e.g., "web", "api", "client", "server", "vite"
+  framework?: string; // e.g., "Next.js", "Vite", "Express", "FastAPI"
+  command: string; // e.g., "npm run dev:client"
+  cwd: string; // absolute working directory for this service
+  expectedPort?: number;
+}
+
+export interface ServiceState extends ServiceDefinition {
+  status: ServiceStatus;
+  pid?: number;
+  startedAt?: number; // epoch ms
+  uptimeSeconds?: number;
+  memoryMb?: number;
+  detectedPort?: number;
+  detectedUrl?: string;
+  lastExitCode?: number | null;
+  lastError?: string;
+}
+
+export interface ProjectState {
+  id: string; // stable slug from folder path
+  name: string; // folder name e.g. "financial-copilot"
+  path: string; // absolute folder path
+  displayPath: string; // e.g. "~/Programming/financial-copilot"
+  stackBadges: string[]; // e.g. ["Next", "FastAPI"] or ["Vite", "Express"]
+  services: ServiceState[];
+  runningCount: number;
+  totalCount: number;
+  source: 'auto' | 'mprocs' | 'manifest';
+}
+
+export interface LauncherSettings {
+  rootFolders: string[];
+  ignoredFolders: string[];
+  port: number;
+}
+
+export interface SnapshotPayload {
+  projects: ProjectState[];
+  settings: LauncherSettings;
+  totalRunningProjects: number;
+  totalRunningServices: number;
+  totalMemoryMb: number;
+}
+
+export type ServerEvent =
+  | { type: 'snapshot'; data: SnapshotPayload }
+  | { type: 'project-update'; data: ProjectState }
+  | { type: 'log'; data: LogEntry }
+  | { type: 'logs-cleared'; data: { projectId: string; serviceId?: string } };

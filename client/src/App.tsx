@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type {
+  LauncherSettings,
+  LogEntry,
+  ProjectState,
+  ServiceState,
+} from '../../shared/types';
+import { api, subscribeToEvents } from './api';
+import { CommandPalette } from './components/CommandPalette';
+import { ProjectStage } from './components/ProjectStage';
+import { SettingsModal } from './components/SettingsModal';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+
+const THEME_STORAGE_KEY = 'dev-launcher-theme';
+
+function getInitialTheme(): 'dark' | 'light' {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'dark';
+}
+
+export function App() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
+  const [projects, setProjects] = useState<ProjectState[]>([]);
+  const [settings, setSettings] = useState<LauncherSettings | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [activeLogTab, setActiveLogTab] = useState<string>('all');
+  const [logsByProject, setLogsByProject] = useState<Record<string, LogEntry[]>>({});
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [connected, setConnected] = useState(true);
+  const [toastError, setToastError] = useState<string | null>(null);
+
+  // Sync theme attribute + browser theme-color meta
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0B0E13' : '#F6F6F4');
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  // Global Ctrl+K / Cmd+K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Live SSE subscription
+  useEffect(() => {
+    const unsubscribe = subscribeToEvents(
+      (evt) => {
+        if (evt.type === 'snapshot') {
+          setProjects(evt.data.projects);
+          setSettings(evt.data.settings);
+          setSelectedProjectId((current) => {
+            if (current && evt.data.projects.some((p) => p.id === current)) return current;
+            const firstRunning = evt.data.projects.find((p) => p.runningCount > 0);
+            return firstRunning?.id ?? evt.data.projects[0]?.id ?? null;
+          });
+        } else if (evt.type === 'project-update') {
+          setProjects((prev) => {
+            const exists = prev.some((p) => p.id === evt.data.id);
+            if (!exists) return [...prev, evt.data];
+            return prev.map((p) => (p.id === evt.data.id ? evt.data : p));
+          });
+        } else if (evt.type === 'log') {
+          const entry = evt.data;
+          setLogsByProject((prev) => {
+            const list = prev[entry.projectId] ?? [];
+            const next = [...list, entry];
+            if (next.length > 500) next.splice(0, next.length - 500);
+            return { ...prev, [entry.projectId]: next };
+          });
+        } else if (evt.type === 'logs-cleared') {
+          const { projectId, serviceId } = evt.data;
+          setLogsByProject((prev) => {
+            if (!serviceId) return { ...prev, [projectId]: [] };
+            return {
+              ...prev,
+              [projectId]: (prev[projectId] ?? []).filter((l) => l.serviceId !== serviceId),
+            };
+          });
+        }
+      },
+      (isConnected) => setConnected(isConnected)
+    );
+    return unsubscribe;
+  }, []);
+
+  // Fetch buffered logs whenever selected project changes
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    setActiveLogTab('all');
+    let cancelled = false;
+    api
+      .getLogs(selectedProjectId)
+      .then(({ logs }) => {
+        if (!cancelled) {
+          setLogsByProject((prev) => ({ ...prev, [selectedProjectId]: logs }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedProjectId]);
+
+  const showError = useCallback((err: unknown) => {
+    const msg = err instanceof Error ? err.message : 'Action failed';
+    setToastError(msg);
+    window.setTimeout(() => setToastError((cur) => (cur === msg ? null : cur)), 4000);
+  }, []);
+
+  const withBusy = useCallback(
+    async (key: string, fn: () => Promise<unknown>) => {
+      setBusyKeys((prev) => new Set(prev).add(key));
+      try {
+        await fn();
+      } catch (err) {
+        showError(err);
+      } finally {
+        setBusyKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [showError]
+  );
+
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) ?? null,
+    [projects, selectedProjectId]
+  );
+
+  const selectedLogs = selectedProjectId ? logsByProject[selectedProjectId] ?? [] : [];
+
+  const handleStartProject = (id: string) => {
+    void withBusy(`project:${id}`, () => api.startProject(id));
+  };
+
+  const handleStopProject = (id: string) => {
+    void withBusy(`project:${id}`, () => api.stopProject(id));
+  };
+
+  const handleRestartProject = (id: string) => {
+    void withBusy(`project:${id}`, () => api.restartProject(id));
+  };
+
+  const handleStopAll = () => {
+    void withBusy('__stop_all__', () => api.stopAll());
+  };
+
+  const handleToggleService = (projectId: string, service: ServiceState) => {
+    const active = service.status === 'running' || service.status === 'starting';
+    void withBusy(`service:${projectId}:${service.id}`, () =>
+      active
+        ? api.stopService(projectId, service.id)
+        : api.startService(projectId, service.id)
+    );
+  };
+
+  const handleRestartService = (projectId: string, service: ServiceState) => {
+    void withBusy(`service:${projectId}:${service.id}`, () =>
+      api.restartService(projectId, service.id)
+    );
+  };
+
+  const handleClearLogs = () => {
+    if (!selectedProjectId) return;
+    void api.clearLogs(selectedProjectId, activeLogTab === 'all' ? undefined : activeLogTab);
+  };
+
+  const handleOpenFolder = (id: string) => {
+    void api.openFolder(id).catch(showError);
+  };
+
+  const handleOpenVsCode = (id: string) => {
+    void api.openVsCode(id).catch(showError);
+  };
+
+  const handleSaveSettings = async (next: LauncherSettings) => {
+    const snap = await api.updateSettings(next);
+    setProjects(snap.projects);
+    setSettings(snap.settings);
+  };
+
+  const handleRescan = async () => {
+    const snap = await api.rescan();
+    setProjects(snap.projects);
+    setSettings(snap.settings);
+  };
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      <TopBar
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      {!connected && (
+        <div
+          className="px-4 py-1.5 text-xs text-center border-b"
+          style={{
+            backgroundColor: 'var(--accent-red-soft)',
+            borderColor: 'var(--accent-red-border)',
+            color: 'var(--accent-red)',
+          }}
+        >
+          Reconnecting to local Dev Launcher daemon…
+        </div>
+      )}
+
+      {toastError && (
+        <div
+          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border text-xs font-medium"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--accent-red-border)',
+            color: 'var(--accent-red)',
+            boxShadow: 'var(--shadow-modal)',
+          }}
+        >
+          {toastError}
+        </div>
+      )}
+
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <Sidebar
+          projects={projects}
+          selectedProjectId={selectedProjectId}
+          busyKeys={busyKeys}
+          onSelectProject={setSelectedProjectId}
+          onStartProject={handleStartProject}
+          onStopAll={handleStopAll}
+        />
+
+        <ProjectStage
+          project={selectedProject}
+          logs={selectedLogs}
+          activeLogTab={activeLogTab}
+          busyKeys={busyKeys}
+          onSelectLogTab={setActiveLogTab}
+          onClearLogs={handleClearLogs}
+          onStartProject={handleStartProject}
+          onStopProject={handleStopProject}
+          onRestartProject={handleRestartProject}
+          onToggleService={handleToggleService}
+          onRestartService={handleRestartService}
+          onOpenFolder={handleOpenFolder}
+          onOpenVsCode={handleOpenVsCode}
+        />
+      </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        projects={projects}
+        onClose={() => setPaletteOpen(false)}
+        onSelectProject={setSelectedProjectId}
+        onStartProject={handleStartProject}
+        onStopProject={handleStopProject}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        projectCount={projects.length}
+        onClose={() => setSettingsOpen(false)}
+        onSaveSettings={handleSaveSettings}
+        onRescan={handleRescan}
+      />
+    </div>
+  );
+}
+
+export default App;

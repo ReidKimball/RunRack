@@ -24,6 +24,7 @@ interface RunningHandle {
   pid: number;
   projectId: string;
   serviceId: string;
+  serviceName: string;
   startedAt: number;
   promoteTimer?: NodeJS.Timeout;
   stoppingIntentional: boolean;
@@ -271,6 +272,17 @@ export class ProcessManager extends EventEmitter {
     return `${projectId}::${serviceId}`;
   }
 
+  private getLiveService(
+    projectId: string,
+    serviceId: string
+  ): { project: ProjectState; service: ServiceState } | null {
+    const project = this.projects.get(projectId);
+    if (!project) return null;
+    const service = project.services.find((s) => s.id === serviceId);
+    if (!service) return null;
+    return { project, service };
+  }
+
   private recomputeProjectCounts(project: ProjectState): void {
     project.totalCount = project.services.length;
     project.runningCount = project.services.filter(
@@ -346,10 +358,21 @@ export class ProcessManager extends EventEmitter {
             detectedUrl: oldSvc.detectedUrl,
             lastExitCode: oldSvc.lastExitCode,
             lastError: oldSvc.lastError,
+            portConflict: oldSvc.portConflict,
           };
         }
         return incSvc;
       });
+
+      // Keep any actively running services that were temporarily omitted by a discovery scan
+      for (const oldSvc of existing.services) {
+        if (
+          this.handles.has(this.serviceKey(incoming.id, oldSvc.id)) &&
+          !mergedServices.some((s) => s.id === oldSvc.id)
+        ) {
+          mergedServices.push({ ...oldSvc });
+        }
+      }
 
       const merged: ProjectState = {
         ...incoming,
@@ -511,15 +534,18 @@ export class ProcessManager extends EventEmitter {
       pid,
       projectId,
       serviceId,
+      serviceName: service.name,
       startedAt,
       stoppingIntentional: false,
     };
 
     handle.promoteTimer = setTimeout(() => {
-      if (this.handles.get(key) === handle && service.status === 'starting') {
-        service.status = 'running';
-        this.recomputeProjectCounts(project);
-        this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      if (this.handles.get(key) !== handle) return;
+      const live = this.getLiveService(projectId, serviceId);
+      if (live && live.service.status === 'starting') {
+        live.service.status = 'running';
+        this.recomputeProjectCounts(live.project);
+        this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
       }
     }, 1500);
     handle.promoteTimer.unref?.();
@@ -537,12 +563,12 @@ export class ProcessManager extends EventEmitter {
         const lines = text.split(/\r?\n/);
         remainder = lines.pop() ?? '';
         for (const line of lines) {
-          this.handleOutputLine(project, service, handle, stream, line);
+          this.handleOutputLine(handle, stream, line);
         }
       });
       dataStream.on('end', () => {
         if (remainder.trim()) {
-          this.handleOutputLine(project, service, handle, stream, remainder);
+          this.handleOutputLine(handle, stream, remainder);
           remainder = '';
         }
       });
@@ -552,56 +578,77 @@ export class ProcessManager extends EventEmitter {
     wireStream('stderr', child.stderr);
 
     child.on('error', (err) => {
-      service.status = 'error';
-      service.lastError = err.message;
-      this.pushLog(projectId, serviceId, service.name, 'stderr', `Process error: ${err.message}`);
-      this.cleanupHandle(key, handle, project, service);
+      if (this.handles.get(key) !== handle) return;
+      const live = this.getLiveService(projectId, serviceId);
+      const serviceName = live?.service.name ?? handle.serviceName;
+      if (live) {
+        live.service.status = 'error';
+        live.service.lastError = err.message;
+      }
+      this.pushLog(projectId, serviceId, serviceName, 'stderr', `Process error: ${err.message}`);
+      this.cleanupHandle(key, handle);
     });
 
     child.on('exit', (code) => {
-      if (handle.promoteTimer) clearTimeout(handle.promoteTimer);
-      service.lastExitCode = code;
+      if (handle.promoteTimer) {
+        clearTimeout(handle.promoteTimer);
+        handle.promoteTimer = undefined;
+      }
+      if (this.handles.get(key) !== handle) return;
+      const live = this.getLiveService(projectId, serviceId);
+      const serviceName = live?.service.name ?? handle.serviceName;
+      if (live) {
+        live.service.lastExitCode = code;
+      }
       if (handle.stoppingIntentional || code === 0) {
-        service.status = 'stopped';
-        this.pushLog(projectId, serviceId, service.name, 'system', `Stopped (exit ${code ?? 0})`);
+        if (live) {
+          live.service.status = 'stopped';
+        }
+        this.pushLog(projectId, serviceId, serviceName, 'system', `Stopped (exit ${code ?? 0})`);
       } else {
-        service.status = 'error';
-        service.lastError = `Exited with code ${code ?? 'unknown'}`;
+        if (live) {
+          live.service.status = 'error';
+          live.service.lastError = `Exited with code ${code ?? 'unknown'}`;
+        }
         this.pushLog(
           projectId,
           serviceId,
-          service.name,
+          serviceName,
           'stderr',
           `Process exited with code ${code ?? 'unknown'}`
         );
       }
-      this.cleanupHandle(key, handle, project, service);
+      this.cleanupHandle(key, handle);
     });
 
     return this.cloneProject(project);
   }
 
   private handleOutputLine(
-    project: ProjectState,
-    service: ServiceState,
     handle: RunningHandle,
     stream: 'stdout' | 'stderr',
     rawLine: string
   ): void {
     const clean = stripAnsi(rawLine).trim();
     if (!clean) return;
-    this.pushLog(project.id, service.id, service.name, stream, rawLine);
+    const live = this.getLiveService(handle.projectId, handle.serviceId);
+    const serviceName = live?.service.name ?? handle.serviceName;
+    this.pushLog(handle.projectId, handle.serviceId, serviceName, stream, rawLine);
 
-    if (handle.stoppingIntentional) return;
+    const key = this.serviceKey(handle.projectId, handle.serviceId);
+    if (handle.stoppingIntentional || this.handles.get(key) !== handle || !live) return;
+
+    const { project, service } = live;
 
     const conflictPort = extractConflictPortFromLine(clean);
     if (conflictPort !== null) {
       service.portConflict = { port: conflictPort };
       this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
       void findProcessOnPort(conflictPort).then((info) => {
-        if (info && service.portConflict?.port === conflictPort) {
-          service.portConflict = info;
-          this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+        const current = this.getLiveService(handle.projectId, handle.serviceId);
+        if (info && current && current.service.portConflict?.port === conflictPort) {
+          current.service.portConflict = info;
+          this.emitEvent({ type: 'project-update', data: this.cloneProject(current.project) });
         }
       });
     }
@@ -614,6 +661,10 @@ export class ProcessManager extends EventEmitter {
       changed = true;
     }
     if (service.status === 'starting' && detected) {
+      if (handle.promoteTimer) {
+        clearTimeout(handle.promoteTimer);
+        handle.promoteTimer = undefined;
+      }
       service.status = 'running';
       changed = true;
     }
@@ -623,24 +674,24 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
-  private cleanupHandle(
-    key: string,
-    handle: RunningHandle,
-    project: ProjectState,
-    service: ServiceState
-  ): void {
-    if (handle.promoteTimer) clearTimeout(handle.promoteTimer);
+  private cleanupHandle(key: string, handle: RunningHandle): void {
+    if (handle.promoteTimer) {
+      clearTimeout(handle.promoteTimer);
+      handle.promoteTimer = undefined;
+    }
     if (this.handles.get(key) === handle) {
       this.handles.delete(key);
     }
-    service.pid = undefined;
-    service.startedAt = undefined;
-    service.uptimeSeconds = undefined;
-    service.memoryMb = undefined;
-    service.detectedPort = undefined;
-    service.detectedUrl = undefined;
-    this.recomputeProjectCounts(project);
-    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+    const live = this.getLiveService(handle.projectId, handle.serviceId);
+    if (!live) return;
+    live.service.pid = undefined;
+    live.service.startedAt = undefined;
+    live.service.uptimeSeconds = undefined;
+    live.service.memoryMb = undefined;
+    live.service.detectedPort = undefined;
+    live.service.detectedUrl = undefined;
+    this.recomputeProjectCounts(live.project);
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
   }
 
   public async stopService(projectId: string, serviceId: string): Promise<ProjectState> {
@@ -681,11 +732,14 @@ export class ProcessManager extends EventEmitter {
     await exitPromise;
 
     if (this.handles.get(key) === handle) {
-      service.status = 'stopped';
-      this.cleanupHandle(key, handle, project, service);
+      const live = this.getLiveService(projectId, serviceId);
+      if (live) {
+        live.service.status = 'stopped';
+      }
+      this.cleanupHandle(key, handle);
     }
 
-    return this.cloneProject(project);
+    return this.cloneProject(this.projects.get(projectId) ?? project);
   }
 
   public async restartService(projectId: string, serviceId: string): Promise<ProjectState> {
@@ -699,14 +753,14 @@ export class ProcessManager extends EventEmitter {
     for (const svc of project.services) {
       await this.startService(projectId, svc.id);
     }
-    return this.cloneProject(project);
+    return this.cloneProject(this.projects.get(projectId) ?? project);
   }
 
   public async stopProject(projectId: string): Promise<ProjectState> {
     const project = this.projects.get(projectId);
     if (!project) throw new Error(`Project not found: ${projectId}`);
     await Promise.all(project.services.map((svc) => this.stopService(projectId, svc.id)));
-    return this.cloneProject(project);
+    return this.cloneProject(this.projects.get(projectId) ?? project);
   }
 
   public async restartProject(projectId: string): Promise<ProjectState> {
@@ -733,6 +787,9 @@ export class ProcessManager extends EventEmitter {
       const updatedProjects = new Set<string>();
 
       for (const handle of handlesList) {
+        if (this.handles.get(this.serviceKey(handle.projectId, handle.serviceId)) !== handle) {
+          continue;
+        }
         const project = this.projects.get(handle.projectId);
         const service = project?.services.find((s) => s.id === handle.serviceId);
         if (!project || !service) continue;

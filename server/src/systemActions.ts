@@ -402,6 +402,7 @@ export interface TerminalLaunchSpec {
   command: string;
   args: string[];
   cwd?: string;
+  windowsHide?: boolean;
 }
 
 export function resolveTerminalLaunch(
@@ -414,18 +415,31 @@ export function resolveTerminalLaunch(
     const localAppData = env.LOCALAPPDATA ?? path.win32.join(os.homedir(), 'AppData', 'Local');
     const wtPath = path.win32.join(localAppData, 'Microsoft', 'WindowsApps', 'wt.exe');
     if (existsSyncImpl(wtPath)) {
+      // wt.exe in WindowsApps is a 0-byte UWP App Execution Alias; launch via `cmd /c start ""`
+      // so Windows ShellExecute resolves the alias and focuses the new Windows Terminal window.
       return {
         label: 'Windows Terminal',
-        command: wtPath,
-        args: ['-d', targetPath],
+        command: 'cmd.exe',
+        args: ['/c', 'start', '', 'wt.exe', '-d', targetPath],
+        cwd: targetPath,
+        windowsHide: true,
       };
     }
     const escaped = targetPath.replace(/'/g, "''");
     return {
       label: 'PowerShell',
-      command: 'powershell.exe',
-      args: ['-NoExit', '-Command', `Set-Location -LiteralPath '${escaped}'`],
+      command: 'cmd.exe',
+      args: [
+        '/c',
+        'start',
+        '',
+        'powershell.exe',
+        '-NoExit',
+        '-Command',
+        `Set-Location -LiteralPath '${escaped}'`,
+      ],
       cwd: targetPath,
+      windowsHide: true,
     };
   }
 
@@ -481,7 +495,7 @@ export function openTerminal(targetPath: string): { label: string } {
     cwd: spec.cwd,
     detached: true,
     stdio: 'ignore',
-    windowsHide: false,
+    windowsHide: spec.windowsHide ?? false,
   });
   child.unref();
   return { label: spec.label };

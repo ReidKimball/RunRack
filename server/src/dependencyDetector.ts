@@ -257,6 +257,32 @@ export function detectMissingDependency(
       };
     }
 
+    // Vite unresolved dependency block:
+    // "Error: The following dependencies are imported but could not be resolved:"
+    // "  @mediapipe/tasks-vision (imported by ...)"
+    // "Are they installed?"
+    const viteUnresolvedIdx = ctx.outputLines.findIndex((line) =>
+      /following dependencies are imported but could not be resolved/i.test(line)
+    );
+    if (
+      viteUnresolvedIdx !== -1 &&
+      (viteUnresolvedIdx + 1 < ctx.outputLines.length || ctx.exitCode !== null)
+    ) {
+      const nextLine = ctx.outputLines[viteUnresolvedIdx + 1]?.trim() ?? '';
+      const depMatch = nextLine.match(/^([^\s(]+)/);
+      const depName = depMatch?.[1] && !depMatch[1].startsWith('.') ? depMatch[1] : 'dependencies';
+      return {
+        ecosystem: 'node',
+        missingItem: depName,
+        reason: hasNodeModules
+          ? `Missing package "${depName}"`
+          : `Dependencies not installed ("${depName}" not found)`,
+        installCommand: nodeSpec.installCommand,
+        installCwd: nodeSpec.installCwd,
+        packageManagerLabel: nodeSpec.packageManagerLabel,
+      };
+    }
+
     // Missing Node module / package
     const nodeModMatch =
       joinedOutput.match(/Cannot find (?:module|package) ['"]([^'"]+)['"]/i) ??

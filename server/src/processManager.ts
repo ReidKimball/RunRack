@@ -17,7 +17,11 @@ import {
 } from './portScanner.js';
 import { detectMissingDependency } from './dependencyDetector.js';
 import { findPythonExecutable } from './discovery.js';
-import { detectMissingCommand, formatMissingCommandHint } from './shellEnv.js';
+import {
+  buildCleanChildEnv,
+  detectMissingCommand,
+  formatMissingCommandHint,
+} from './shellEnv.js';
 
 const MAX_LOGS_PER_SERVICE = 500;
 const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -525,7 +529,7 @@ export class ProcessManager extends EventEmitter {
       cwd: service.cwd,
       windowsHide: true,
       detached: process.platform !== 'win32',
-      env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+      env: buildCleanChildEnv(process.env),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -670,14 +674,18 @@ export class ProcessManager extends EventEmitter {
     const service = project.services.find((s) => s.id === serviceId);
     if (!service) throw new Error(`Service not found: ${serviceId}`);
 
-    const key = this.serviceKey(projectId, serviceId);
-    if (this.handles.has(key)) {
-      throw new Error(`Service "${service.name}" is already running or installing`);
-    }
-
     const dep = service.missingDependency;
     if (!dep?.installCommand) {
       throw new Error(`No automatic install command detected for "${service.name}"`);
+    }
+
+    const key = this.serviceKey(projectId, serviceId);
+    if (this.handles.has(key)) {
+      if (service.installingDependencies) {
+        throw new Error(`Service "${service.name}" is already installing dependencies`);
+      }
+      // Stop running server (e.g., Vite still alive while reporting unresolved imports) before installing
+      await this.stopService(projectId, serviceId);
     }
 
     const startedAt = Date.now();
@@ -708,7 +716,7 @@ export class ProcessManager extends EventEmitter {
       cwd: dep.installCwd || service.cwd,
       windowsHide: true,
       detached: process.platform !== 'win32',
-      env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+      env: buildCleanChildEnv(process.env),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -869,7 +877,7 @@ export class ProcessManager extends EventEmitter {
 
     if (!handle.stoppingIntentional && !handle.missingCommandHintEmitted && live) {
       const missingDep = detectMissingDependency({
-        outputLines: [clean],
+        outputLines: handle.recentLines,
         exitCode: null,
         command: handle.command,
         serviceCwd: live.service.cwd,

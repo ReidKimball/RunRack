@@ -206,6 +206,56 @@ export function hydrateShellPath(options?: { force?: boolean }): string {
   return nextPath;
 }
 
+/**
+ * Builds a clean child environment for launched project dev servers & installers.
+ * Strips `npm_*` lifecycle variables and any `node_modules/.bin` entries inherited
+ * when Dev Launcher itself is started via `npm run desktop` / `npm run dev` so
+ * managed projects never accidentally execute Dev Launcher's own vite/tsc/tsx binaries.
+ */
+export function buildCleanChildEnv(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    const lowerKey = key.toLowerCase();
+    if (
+      lowerKey.startsWith('npm_lifecycle_') ||
+      lowerKey.startsWith('npm_package_') ||
+      lowerKey.startsWith('npm_config_') ||
+      lowerKey === 'npm_execpath' ||
+      lowerKey === 'npm_node_execpath' ||
+      lowerKey === 'npm_command' ||
+      lowerKey === 'init_cwd'
+    ) {
+      continue;
+    }
+    clean[key] = value;
+  }
+
+  const delimiter = platform === 'win32' ? ';' : ':';
+  const pathKey =
+    Object.keys(clean).find((k) => k.toLowerCase() === 'path') ??
+    (platform === 'win32' ? 'Path' : 'PATH');
+  const rawPath = clean[pathKey];
+  if (rawPath) {
+    const filtered = rawPath
+      .split(delimiter)
+      .filter((entry) => {
+        const norm = entry.trim().replace(/\\/g, '/').toLowerCase();
+        if (!norm) return false;
+        // Strip inherited project-local node_modules/.bin paths (npm injects them into scripts)
+        return !norm.includes('/node_modules/.bin');
+      });
+    clean[pathKey] = filtered.join(delimiter);
+  }
+
+  clean.FORCE_COLOR = '0';
+  clean.NO_COLOR = '1';
+  return clean;
+}
+
 function extractCommandToken(commandLine?: string): string | null {
   if (!commandLine) return null;
   const trimmed = commandLine.trim();

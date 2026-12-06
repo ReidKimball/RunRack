@@ -115,6 +115,29 @@ describe('detectMissingDependency (cross-ecosystem & cross-platform)', () => {
     ).toBeNull();
   });
 
+  it('detects Vite multi-line unresolved dependency blocks even while the server is still running', () => {
+    const files = new Set(['C:\\proj\\package.json']);
+    const dep = detectMissingDependency({
+      outputLines: [
+        'Error: The following dependencies are imported but could not be resolved:',
+        '  @mediapipe/tasks-vision (imported by C:/Users/Reid/Documents/Programming/chew-food-coach/src/main.js)',
+        'Are they installed?',
+      ],
+      exitCode: null,
+      command: 'npm run dev',
+      serviceCwd: 'C:\\proj',
+      projectRoot: 'C:\\proj',
+      platform: 'win32',
+      existsSync: (p) => files.has(p),
+    });
+    expect(dep).toMatchObject({
+      ecosystem: 'node',
+      missingItem: '@mediapipe/tasks-vision',
+      installCommand: 'npm install',
+      packageManagerLabel: 'npm',
+    });
+  });
+
   it('detects cross-OS Node native binary mismatches (e.g., Windows->Mac copied node_modules)', () => {
     const files = new Set(['/repo/package.json', '/repo/node_modules']);
     const dep = detectMissingDependency({
@@ -227,7 +250,7 @@ describe('detectMissingDependency (cross-ecosystem & cross-platform)', () => {
 });
 
 describe('resolveTerminalLaunch (cross-platform)', () => {
-  it('resolves Windows Terminal when present and falls back to PowerShell on win32', () => {
+  it('resolves Windows Terminal via cmd /c start when present and falls back to PowerShell on win32', () => {
     const wtPath = 'C:\\Users\\Reid\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe';
     const wtSpec = resolveTerminalLaunch(
       'C:\\Users\\Reid\\Projects\\demo',
@@ -237,8 +260,10 @@ describe('resolveTerminalLaunch (cross-platform)', () => {
     );
     expect(wtSpec).toEqual({
       label: 'Windows Terminal',
-      command: wtPath,
-      args: ['-d', 'C:\\Users\\Reid\\Projects\\demo'],
+      command: 'cmd.exe',
+      args: ['/c', 'start', '', 'wt.exe', '-d', 'C:\\Users\\Reid\\Projects\\demo'],
+      cwd: 'C:\\Users\\Reid\\Projects\\demo',
+      windowsHide: true,
     });
 
     const psSpec = resolveTerminalLaunch(
@@ -248,7 +273,8 @@ describe('resolveTerminalLaunch (cross-platform)', () => {
       () => false
     );
     expect(psSpec.label).toBe('PowerShell');
-    expect(psSpec.command).toBe('powershell.exe');
+    expect(psSpec.command).toBe('cmd.exe');
+    expect(psSpec.args.join(' ')).toContain('powershell.exe');
     expect(psSpec.args.join(' ')).toContain("O''Connor");
   });
 

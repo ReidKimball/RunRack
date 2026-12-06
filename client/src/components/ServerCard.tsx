@@ -228,7 +228,7 @@ export function ServerCard({
           </div>
         )}
 
-        {service.missingDependency && !isActive && !service.portConflict && (
+        {service.missingDependency && !isInstalling && !service.portConflict && (
           <div
             className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs"
             style={{

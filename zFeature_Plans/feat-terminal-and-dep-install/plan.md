@@ -44,7 +44,7 @@ Issues: [REI-843](https://linear.app/reid-kimball/issue/REI-843/add-native-open-
 ## Results
 
 - `npm run typecheck` — passed (0 errors across `server/`, `client/`, and `electron/`).
-- `npm test` — 8 test files, **36/36 tests passed** (including `dependencyDetector.test.ts` covering Node/pnpm/yarn/bun, cross-OS native binary mismatch, Python uv/poetry/pip + `.venv`, Ruby/PHP/Go, Windows/macOS/Linux `resolveTerminalLaunch`, and end-to-end `ProcessManager.installDependenciesAndRetry`).
+- `npm test` — 8 test files, **38/38 tests passed** (including `dependencyDetector.test.ts` covering Node/pnpm/yarn/bun, Vite multi-line unresolved imports, cross-OS native binary mismatch, Python uv/poetry/pip + `.venv`, Ruby/PHP/Go, Windows/macOS/Linux `resolveTerminalLaunch`, end-to-end `ProcessManager.installDependenciesAndRetry`, and `shellEnv.test.ts` verifying `buildCleanChildEnv` strips Dev Launcher's `node_modules/.bin` and `npm_*` vars).
 - `npm run build` — passed (`client/dist`, `server/dist`, `electron/dist`).
 - Limitations: Native GUI launch of Windows Terminal / macOS Terminal.app and live browser click-through of the amber `Install & Retry` banner require manual verification in Reid's desktop session.
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildAugmentedPath,
+  buildCleanChildEnv,
   detectMissingCommand,
   findLatestNvmBinDir,
   formatMissingCommandHint,
@@ -116,5 +117,24 @@ describe('shellEnv cross-platform helpers', () => {
     const winHint = formatMissingCommandHint('npm', 'win32');
     expect(winHint).toContain('"npm" was not found in PATH');
     expect(winHint).toContain('nodejs.org');
+  });
+
+  it('strips inherited npm lifecycle vars and Dev Launcher node_modules/.bin from child env', () => {
+    const cleanWin = buildCleanChildEnv(
+      {
+        Path: 'C:\\Users\\Reid\\dev launcher\\node_modules\\.bin;C:\\Program Files\\nodejs;C:\\Windows\\System32',
+        npm_lifecycle_event: 'desktop',
+        npm_package_name: 'dev-launcher',
+        INIT_CWD: 'C:\\Users\\Reid\\dev launcher',
+        USERPROFILE: 'C:\\Users\\Reid',
+      },
+      'win32'
+    );
+    expect(cleanWin.Path).toBe('C:\\Program Files\\nodejs;C:\\Windows\\System32');
+    expect(cleanWin.npm_lifecycle_event).toBeUndefined();
+    expect(cleanWin.npm_package_name).toBeUndefined();
+    expect(cleanWin.INIT_CWD).toBeUndefined();
+    expect(cleanWin.USERPROFILE).toBe('C:\\Users\\Reid');
+    expect(cleanWin.NO_COLOR).toBe('1');
   });
 });

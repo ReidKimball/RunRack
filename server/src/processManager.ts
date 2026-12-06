@@ -15,6 +15,8 @@ import {
   findProcessOnPort,
   type ManagedProcessInfo,
 } from './portScanner.js';
+import { detectMissingDependency } from './dependencyDetector.js';
+import { findPythonExecutable } from './discovery.js';
 import { detectMissingCommand, formatMissingCommandHint } from './shellEnv.js';
 
 const MAX_LOGS_PER_SERVICE = 500;
@@ -363,6 +365,8 @@ export class ProcessManager extends EventEmitter {
             lastExitCode: oldSvc.lastExitCode,
             lastError: oldSvc.lastError,
             portConflict: oldSvc.portConflict,
+            missingDependency: oldSvc.missingDependency,
+            installingDependencies: oldSvc.installingDependencies,
           };
         }
         return incSvc;
@@ -509,6 +513,8 @@ export class ProcessManager extends EventEmitter {
     service.lastError = undefined;
     service.lastExitCode = undefined;
     service.portConflict = undefined;
+    service.missingDependency = undefined;
+    service.installingDependencies = undefined;
     this.recomputeProjectCounts(project);
     this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
 
@@ -612,11 +618,30 @@ export class ProcessManager extends EventEmitter {
         }
         this.pushLog(projectId, serviceId, serviceName, 'system', `Stopped (exit ${code ?? 0})`);
       } else {
-        const missingCmd = detectMissingCommand(handle.recentLines, code, handle.command);
-        const hint = missingCmd ? formatMissingCommandHint(missingCmd) : null;
+        const missingDep = live
+          ? detectMissingDependency({
+              outputLines: handle.recentLines,
+              exitCode: code,
+              command: handle.command,
+              serviceCwd: live.service.cwd,
+              projectRoot: live.project.path,
+            })
+          : null;
+        const missingCmd = missingDep
+          ? null
+          : detectMissingCommand(handle.recentLines, code, handle.command);
+        const hint = missingDep
+          ? `${missingDep.reason}${missingDep.installCommand ? ` — run "${missingDep.installCommand}" or click Install & Retry.` : '.'}`
+          : missingCmd
+            ? formatMissingCommandHint(missingCmd)
+            : null;
+
         if (live) {
           live.service.status = 'error';
-          live.service.lastError = hint ?? `Exited with code ${code ?? 'unknown'}`;
+          if (missingDep) {
+            live.service.missingDependency = missingDep;
+          }
+          live.service.lastError = missingDep?.reason ?? hint ?? `Exited with code ${code ?? 'unknown'}`;
         }
         this.pushLog(
           projectId,
@@ -630,6 +655,197 @@ export class ProcessManager extends EventEmitter {
           this.pushLog(projectId, serviceId, serviceName, 'system', `Hint: ${hint}`);
         }
       }
+      this.cleanupHandle(key, handle);
+    });
+
+    return this.cloneProject(project);
+  }
+
+  public async installDependenciesAndRetry(
+    projectId: string,
+    serviceId: string
+  ): Promise<ProjectState> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    const service = project.services.find((s) => s.id === serviceId);
+    if (!service) throw new Error(`Service not found: ${serviceId}`);
+
+    const key = this.serviceKey(projectId, serviceId);
+    if (this.handles.has(key)) {
+      throw new Error(`Service "${service.name}" is already running or installing`);
+    }
+
+    const dep = service.missingDependency;
+    if (!dep?.installCommand) {
+      throw new Error(`No automatic install command detected for "${service.name}"`);
+    }
+
+    const startedAt = Date.now();
+    service.status = 'starting';
+    service.installingDependencies = true;
+    service.startedAt = startedAt;
+    service.uptimeSeconds = 0;
+    service.memoryMb = undefined;
+    service.detectedPort = undefined;
+    service.detectedUrl = undefined;
+    service.lastError = undefined;
+    service.lastExitCode = undefined;
+    service.portConflict = undefined;
+    service.missingDependency = undefined;
+    this.recomputeProjectCounts(project);
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+
+    this.pushLog(
+      projectId,
+      serviceId,
+      service.name,
+      'system',
+      `Installing dependencies: ${dep.installCommand}`
+    );
+
+    const child = spawn(dep.installCommand, {
+      shell: true,
+      cwd: dep.installCwd || service.cwd,
+      windowsHide: true,
+      detached: process.platform !== 'win32',
+      env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const pid = child.pid;
+    if (!pid) {
+      service.status = 'error';
+      service.installingDependencies = undefined;
+      service.missingDependency = dep;
+      service.lastError = 'Failed to start dependency installer';
+      this.recomputeProjectCounts(project);
+      this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      return this.cloneProject(project);
+    }
+
+    service.pid = pid;
+    const handle: RunningHandle = {
+      child,
+      pid,
+      projectId,
+      serviceId,
+      serviceName: service.name,
+      command: dep.installCommand,
+      startedAt,
+      stoppingIntentional: false,
+      recentLines: [],
+    };
+    this.handles.set(key, handle);
+    this.recomputeProjectCounts(project);
+    this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+
+    const wireInstallStream = (
+      stream: 'stdout' | 'stderr',
+      dataStream: NodeJS.ReadableStream | null
+    ) => {
+      if (!dataStream) return;
+      let remainder = '';
+      dataStream.setEncoding('utf-8');
+      dataStream.on('data', (chunk: string) => {
+        const text = remainder + chunk;
+        const lines = text.split(/\r?\n/);
+        remainder = lines.pop() ?? '';
+        for (const line of lines) {
+          const clean = stripAnsi(line).trim();
+          if (clean) {
+            handle.recentLines.push(clean);
+            if (handle.recentLines.length > 15) handle.recentLines.shift();
+            this.pushLog(projectId, serviceId, handle.serviceName, stream, line);
+          }
+        }
+      });
+      dataStream.on('end', () => {
+        if (remainder.trim()) {
+          this.pushLog(projectId, serviceId, handle.serviceName, stream, remainder);
+          remainder = '';
+        }
+      });
+    };
+
+    wireInstallStream('stdout', child.stdout);
+    wireInstallStream('stderr', child.stderr);
+
+    child.on('error', (err) => {
+      if (this.handles.get(key) !== handle) return;
+      const live = this.getLiveService(projectId, serviceId);
+      if (live) {
+        live.service.status = 'error';
+        live.service.installingDependencies = undefined;
+        live.service.missingDependency = dep;
+        live.service.lastError = `Install error: ${err.message}`;
+      }
+      this.pushLog(projectId, serviceId, handle.serviceName, 'stderr', `Install error: ${err.message}`);
+      this.cleanupHandle(key, handle);
+    });
+
+    child.on('exit', (code) => {
+      if (this.handles.get(key) !== handle) return;
+      const live = this.getLiveService(projectId, serviceId);
+      const serviceName = live?.service.name ?? handle.serviceName;
+
+      if (handle.stoppingIntentional) {
+        if (live) {
+          live.service.status = 'stopped';
+          live.service.installingDependencies = undefined;
+          live.service.missingDependency = dep;
+        }
+        this.pushLog(projectId, serviceId, serviceName, 'system', 'Dependency install cancelled');
+        this.cleanupHandle(key, handle);
+        return;
+      }
+
+      if (code === 0) {
+        // Refresh Python executable if a new .venv was just created by the installer
+        if (live && dep.ecosystem === 'python') {
+          const refreshedPy = findPythonExecutable(live.service.cwd, live.project.path);
+          if (refreshedPy !== 'python' && refreshedPy !== 'python3') {
+            live.service.command = live.service.command.replace(/^(?:python3?|py)\b/i, refreshedPy);
+          }
+        }
+        if (live) {
+          live.service.status = 'stopped';
+          live.service.installingDependencies = undefined;
+          live.service.missingDependency = undefined;
+        }
+        this.pushLog(
+          projectId,
+          serviceId,
+          serviceName,
+          'system',
+          `Dependencies installed successfully. Retrying ${serviceName}...`
+        );
+        this.cleanupHandle(key, handle);
+        void this.startService(projectId, serviceId).catch((err) => {
+          this.pushLog(
+            projectId,
+            serviceId,
+            serviceName,
+            'stderr',
+            `Retry failed: ${err instanceof Error ? err.message : String(err)}`
+          );
+        });
+        return;
+      }
+
+      if (live) {
+        live.service.status = 'error';
+        live.service.installingDependencies = undefined;
+        live.service.missingDependency = dep;
+        live.service.lastExitCode = code;
+        live.service.lastError = `Dependency install failed (exit ${code ?? 'unknown'})`;
+      }
+      this.pushLog(
+        projectId,
+        serviceId,
+        serviceName,
+        'stderr',
+        `Dependency install failed with code ${code ?? 'unknown'}`
+      );
       this.cleanupHandle(key, handle);
     });
 
@@ -652,13 +868,29 @@ export class ProcessManager extends EventEmitter {
     this.pushLog(handle.projectId, handle.serviceId, serviceName, stream, rawLine);
 
     if (!handle.stoppingIntentional && !handle.missingCommandHintEmitted && live) {
-      const missingCmd = detectMissingCommand([clean], null);
-      if (missingCmd) {
-        const hint = formatMissingCommandHint(missingCmd);
+      const missingDep = detectMissingDependency({
+        outputLines: [clean],
+        exitCode: null,
+        command: handle.command,
+        serviceCwd: live.service.cwd,
+        projectRoot: live.project.path,
+      });
+      if (missingDep) {
         handle.missingCommandHintEmitted = true;
-        live.service.lastError = hint;
-        this.pushLog(handle.projectId, handle.serviceId, serviceName, 'system', `Hint: ${hint}`);
+        live.service.missingDependency = missingDep;
+        live.service.lastError = missingDep.reason;
+        const depHint = `${missingDep.reason}${missingDep.installCommand ? ` — run "${missingDep.installCommand}" or click Install & Retry.` : '.'}`;
+        this.pushLog(handle.projectId, handle.serviceId, serviceName, 'system', `Hint: ${depHint}`);
         this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
+      } else {
+        const missingCmd = detectMissingCommand([clean], null);
+        if (missingCmd) {
+          const hint = formatMissingCommandHint(missingCmd);
+          handle.missingCommandHintEmitted = true;
+          live.service.lastError = hint;
+          this.pushLog(handle.projectId, handle.serviceId, serviceName, 'system', `Hint: ${hint}`);
+          this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
+        }
       }
     }
 
@@ -717,6 +949,7 @@ export class ProcessManager extends EventEmitter {
     live.service.memoryMb = undefined;
     live.service.detectedPort = undefined;
     live.service.detectedUrl = undefined;
+    live.service.installingDependencies = undefined;
     this.recomputeProjectCounts(live.project);
     this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
   }

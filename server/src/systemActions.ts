@@ -397,6 +397,96 @@ export function openFolder(targetPath: string): void {
   }
 }
 
+export interface TerminalLaunchSpec {
+  label: string;
+  command: string;
+  args: string[];
+  cwd?: string;
+}
+
+export function resolveTerminalLaunch(
+  targetPath: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  existsSyncImpl: (p: string) => boolean = (p) => fs.existsSync(p)
+): TerminalLaunchSpec {
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA ?? path.win32.join(os.homedir(), 'AppData', 'Local');
+    const wtPath = path.win32.join(localAppData, 'Microsoft', 'WindowsApps', 'wt.exe');
+    if (existsSyncImpl(wtPath)) {
+      return {
+        label: 'Windows Terminal',
+        command: wtPath,
+        args: ['-d', targetPath],
+      };
+    }
+    const escaped = targetPath.replace(/'/g, "''");
+    return {
+      label: 'PowerShell',
+      command: 'powershell.exe',
+      args: ['-NoExit', '-Command', `Set-Location -LiteralPath '${escaped}'`],
+      cwd: targetPath,
+    };
+  }
+
+  if (platform === 'darwin') {
+    return {
+      label: 'Terminal',
+      command: 'open',
+      args: ['-a', 'Terminal', targetPath],
+    };
+  }
+
+  const linuxCandidates: Array<{ bin: string; label: string; args: string[] }> = [
+    { bin: 'x-terminal-emulator', label: 'Terminal', args: [] },
+    { bin: 'gnome-terminal', label: 'GNOME Terminal', args: ['--working-directory', targetPath] },
+    { bin: 'konsole', label: 'Konsole', args: ['--workdir', targetPath] },
+    { bin: 'xfce4-terminal', label: 'Xfce Terminal', args: ['--working-directory', targetPath] },
+    { bin: 'kitty', label: 'Kitty', args: ['--directory', targetPath] },
+    { bin: 'alacritty', label: 'Alacritty', args: ['--working-directory', targetPath] },
+    { bin: 'wezterm', label: 'WezTerm', args: ['start', '--cwd', targetPath] },
+    { bin: 'xterm', label: 'xterm', args: [] },
+  ];
+
+  const pathDirs = (env.PATH ?? '/usr/bin:/bin:/usr/local/bin').split(':').filter(Boolean);
+  for (const candidate of linuxCandidates) {
+    for (const dir of pathDirs) {
+      const fullBin = path.posix.join(dir, candidate.bin);
+      if (existsSyncImpl(fullBin)) {
+        return {
+          label: candidate.label,
+          command: fullBin,
+          args: candidate.args,
+          cwd: targetPath,
+        };
+      }
+    }
+  }
+
+  return {
+    label: 'Terminal',
+    command: 'x-terminal-emulator',
+    args: [],
+    cwd: targetPath,
+  };
+}
+
+export function openTerminal(targetPath: string): { label: string } {
+  const normalized = path.normalize(targetPath);
+  if (!fs.existsSync(normalized)) {
+    throw new Error(`Directory does not exist: ${normalized}`);
+  }
+  const spec = resolveTerminalLaunch(normalized);
+  const child = spawn(spec.command, spec.args, {
+    cwd: spec.cwd,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  });
+  child.unref();
+  return { label: spec.label };
+}
+
 export function isT3CodeExecutable(command: string): boolean {
   const lower = command.toLowerCase();
   return (

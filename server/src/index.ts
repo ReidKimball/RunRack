@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import type { LauncherSettings } from '../../shared/types.js';
-import { loadSettings } from './config.js';
+import { loadSettings, saveSettings } from './config.js';
 import { discoverProjects, watchRootFolders } from './discovery.js';
 import { loadOverrides } from './overrides.js';
 import { ProcessManager } from './processManager.js';
@@ -14,6 +14,7 @@ export interface AppInstance {
   app: express.Express;
   processManager: ProcessManager;
   getSettings: () => LauncherSettings;
+  updateSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherSettings>;
   rescan: () => Promise<void>;
   close: () => Promise<void>;
 }
@@ -59,6 +60,28 @@ export async function createDevLauncherApp(options?: {
     }
   };
 
+  const applySettingsUpdate = async (next: LauncherSettings, shouldRescan: boolean) => {
+    settings = next;
+    processManager.updateSettings(settings);
+    options?.onSettingsChanged?.(settings);
+    if (shouldRescan) {
+      resetWatcher();
+      await rescan();
+    } else {
+      processManager.emitSnapshot();
+    }
+  };
+
+  const updateSettings = async (partial: Partial<LauncherSettings>): Promise<LauncherSettings> => {
+    const merged: LauncherSettings = { ...settings, ...partial };
+    const saved = saveSettings(merged, options?.dataDir);
+    const foldersChanged =
+      JSON.stringify(saved.rootFolders) !== JSON.stringify(settings.rootFolders) ||
+      JSON.stringify(saved.ignoredFolders) !== JSON.stringify(settings.ignoredFolders);
+    await applySettingsUpdate(saved, foldersChanged);
+    return saved;
+  };
+
   await rescan();
   resetWatcher();
 
@@ -73,11 +96,7 @@ export async function createDevLauncherApp(options?: {
       getSettings: () => settings,
       dataDir: options?.dataDir,
       onSettingsUpdated: async (next) => {
-        settings = next;
-        processManager.updateSettings(settings);
-        options?.onSettingsChanged?.(settings);
-        resetWatcher();
-        await rescan();
+        await applySettingsUpdate(next, true);
       },
       onRescan: rescan,
     })
@@ -95,6 +114,7 @@ export async function createDevLauncherApp(options?: {
     app,
     processManager,
     getSettings: () => settings,
+    updateSettings,
     rescan,
     close: async () => {
       stopWatch();

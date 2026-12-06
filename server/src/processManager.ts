@@ -249,6 +249,10 @@ export class ProcessManager extends EventEmitter {
     this.settings = settings;
   }
 
+  public emitSnapshot(): void {
+    this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
+  }
+
   public syncDiscoveredProjects(discovered: ProjectState[]): void {
     const nextMap = new Map<string, ProjectState>();
 

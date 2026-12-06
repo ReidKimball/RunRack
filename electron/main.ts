@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, Menu, nativeImage, shell, Tray } from 'electron';
 import type { ServerEvent } from '../shared/types.js';
-import { loadSettings, saveSettings } from '../server/src/config.js';
+import { loadSettings } from '../server/src/config.js';
 import { createDevLauncherApp, type AppInstance } from '../server/src/index.js';
 
 let mainWindow: BrowserWindow | null = null;
@@ -82,10 +82,7 @@ function updateTrayMenu(): void {
       type: 'checkbox',
       checked: Boolean(settings.launchAtLogin),
       click: (item) => {
-        const next = saveSettings({ ...settings, launchAtLogin: item.checked }, getDataDir());
-        applyLoginItem(Boolean(next.launchAtLogin));
-        appInstance?.processManager.updateSettings(next);
-        updateTrayMenu();
+        void appInstance?.updateSettings({ launchAtLogin: item.checked });
       },
     },
     { type: 'separator' },

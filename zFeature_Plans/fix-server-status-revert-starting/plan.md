@@ -88,4 +88,8 @@ The same stale-reference bug also causes `child.on('exit')` / `child.on('error')
 
 ## Handoff
 
-*(To be filled when ready for review.)*
+- **Status:** Ready for review and manual testing (**`In Review`**).
+- **Branch:** `fix-server-status-revert-starting`
+- **Pull Request:** [#4](https://github.com/ReidKimball/Dev-Launcher/pull/4)
+- **Linear Issue:** [REI-840](https://linear.app/reid-kimball/issue/REI-840/fix-dev-server-status-card-reverting-to-starting-after-rescan) — **`In Review`**
+- **Windows Installer:** `C:\Users\Reid\Documents\Programming\dev launcher\release\Dev Launcher Setup 2.0.0.exe`

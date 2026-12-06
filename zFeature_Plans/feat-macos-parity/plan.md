@@ -80,4 +80,6 @@ npm run dist:mac
 
 ## Handoff
 
-*(Pending PR and Linear `In Review` transition.)*
+- **Branch:** `feat-macos-parity` (pushed to `origin`)
+- **Pull Request:** [#3](https://github.com/ReidKimball/Dev-Launcher/pull/3)
+- **Linear Issue:** [REI-836](https://linear.app/reid-kimball/issue/REI-836/add-macos-parity-ide-detectionicons-ram-telemetry-python-venvs-cmd) — verified **`In Review`**

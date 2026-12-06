@@ -25,6 +25,17 @@ const IDE_PRESETS: IdePresetSpec[] = [
     cliFallback: 'code',
   },
   {
+    id: 't3code',
+    label: 'T3 Code',
+    windowsCandidates: (local, prog) => [
+      path.join(local, 'Programs', 't3-code-desktop', 'T3 Code (Beta).exe'),
+      path.join(local, 'Programs', 't3-code-desktop', 'T3 Code.exe'),
+      path.join(prog, 't3-code-desktop', 'T3 Code (Beta).exe'),
+      path.join(prog, 't3-code-desktop', 'T3 Code.exe'),
+    ],
+    cliFallback: 't3',
+  },
+  {
     id: 'antigravity',
     label: 'Antigravity',
     windowsCandidates: (local, prog) => [
@@ -242,6 +253,92 @@ export function openFolder(targetPath: string): void {
   }
 }
 
+export function isT3CodeExecutable(command: string): boolean {
+  const lower = command.toLowerCase();
+  return (
+    lower.includes('t3-code-desktop') ||
+    lower.includes('t3 code') ||
+    /(?:^|[\\/])t3(?:\.cmd|\.exe)?$/i.test(command.trim().replace(/^"|"$/g, ''))
+  );
+}
+
+export function resolveT3CliShim(): string {
+  const shimName = process.platform === 'win32' ? 't3.cmd' : 't3';
+  const candidate = path.join(os.homedir(), '.t3', 'bin', shimName);
+  if (fs.existsSync(candidate)) {
+    return candidate;
+  }
+  return 't3';
+}
+
+function runT3AppOnce(shimPath: string, projectPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const quotedPath = `"${projectPath.replace(/"/g, '\\"')}"`;
+    const cmd =
+      shimPath === 't3'
+        ? `t3 app ${quotedPath}`
+        : `"${shimPath.replace(/"/g, '\\"')}" app ${quotedPath}`;
+
+    const child = spawn(cmd, {
+      shell: true,
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+
+    const timeout = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+      resolve(false);
+    }, 8000);
+    timeout.unref?.();
+
+    child.once('error', () => {
+      clearTimeout(timeout);
+      resolve(false);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timeout);
+      resolve(code === 0);
+    });
+  });
+}
+
+function openInT3Code(projectPath: string, desktopExePath?: string): void {
+  const shimPath = resolveT3CliShim();
+
+  void (async () => {
+    // 1. If T3 Code is already running, `t3 app "<path>"` activates it and opens the exact project
+    const openedImmediately = await runT3AppOnce(shimPath, projectPath);
+    if (openedImmediately) return;
+
+    // 2. Otherwise launch T3 Code desktop app first, then retry `t3 app "<path>"` until its control pipe is ready
+    const exeToLaunch =
+      desktopExePath && fs.existsSync(desktopExePath)
+        ? desktopExePath
+        : getAvailableIdes().find((i) => i.id === 't3code')?.resolvedPath;
+
+    if (exeToLaunch && fs.existsSync(exeToLaunch)) {
+      const child = spawn(exeToLaunch, [], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
+      child.unref();
+    } else {
+      return;
+    }
+
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await new Promise((r) => setTimeout(r, 1200));
+      const ok = await runT3AppOnce(shimPath, projectPath);
+      if (ok) return;
+    }
+  })();
+}
+
 export function openInIde(
   targetPath: string,
   settings: Pick<LauncherSettings, 'idePreset' | 'customIdeName' | 'customIdeCommand'>
@@ -251,6 +348,14 @@ export function openInIde(
     throw new Error(`Directory does not exist: ${normalized}`);
   }
   const { label, command, useShell } = resolveIdeExecutable(settings);
+
+  // T3 Code opens projects via its `t3 app "<path>"` CLI shim rather than a positional exe arg
+  if (settings.idePreset === 't3code' || isT3CodeExecutable(command)) {
+    const exePath = !useShell && fs.existsSync(command) ? command : undefined;
+    openInT3Code(normalized, exePath);
+    return { label };
+  }
+
   if (useShell) {
     const quotedPath = `"${normalized.replace(/"/g, '\\"')}"`;
     const shellCmd = command.includes('{path}')

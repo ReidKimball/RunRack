@@ -8,9 +8,11 @@ import type { ServerEvent } from '../../shared/types.js';
 import {
   getAvailableIdes,
   getIdeIconPng,
+  isT3CodeExecutable,
   openFolder,
   openInIde,
   resolveIdeExecutable,
+  resolveT3CliShim,
 } from '../src/systemActions.js';
 
 const tempDirs: string[] = [];
@@ -32,12 +34,31 @@ describe('systemActions & IDE configuration', () => {
     const ides = getAvailableIdes();
     const ids = ides.map((i) => i.id);
     expect(ids).toEqual(
-      expect.arrayContaining(['vscode', 'antigravity', 'devin', 'cursor', 'windsurf', 'custom'])
+      expect.arrayContaining([
+        'vscode',
+        't3code',
+        'antigravity',
+        'devin',
+        'cursor',
+        'windsurf',
+        'custom',
+      ])
     );
 
     const vscode = resolveIdeExecutable({ idePreset: 'vscode' });
     expect(vscode.label).toBe('VS Code');
     expect(vscode.command.length).toBeGreaterThan(0);
+
+    const t3 = resolveIdeExecutable({ idePreset: 't3code' });
+    expect(t3.label).toBe('T3 Code');
+    expect(isT3CodeExecutable(t3.command)).toBe(true);
+    expect(
+      isT3CodeExecutable(
+        'C:\\Users\\Reid\\AppData\\Local\\Programs\\t3-code-desktop\\T3 Code (Beta).exe'
+      )
+    ).toBe(true);
+    expect(isT3CodeExecutable('C:\\Users\\Reid\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe')).toBe(false);
+    expect(resolveT3CliShim().length).toBeGreaterThan(0);
 
     const antigravity = resolveIdeExecutable({ idePreset: 'antigravity' });
     expect(antigravity.label).toBe('Antigravity');

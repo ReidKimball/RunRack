@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   idePreset: 'vscode',
   customIdeName: '',
   customIdeCommand: '',
+  launchAtLogin: false,
 };
 
 export function getDefaultDataDir(): string {
@@ -87,6 +88,7 @@ export function loadSettings(dataDir = getDefaultDataDir()): LauncherSettings {
         customIdeName: typeof raw.customIdeName === 'string' ? raw.customIdeName.trim() : '',
         customIdeCommand:
           typeof raw.customIdeCommand === 'string' ? raw.customIdeCommand.trim() : '',
+        launchAtLogin: Boolean(raw.launchAtLogin),
       };
     }
   } catch {
@@ -99,6 +101,7 @@ export function loadSettings(dataDir = getDefaultDataDir()): LauncherSettings {
     idePreset: DEFAULT_SETTINGS.idePreset,
     customIdeName: DEFAULT_SETTINGS.customIdeName,
     customIdeCommand: DEFAULT_SETTINGS.customIdeCommand,
+    launchAtLogin: DEFAULT_SETTINGS.launchAtLogin,
   };
 }
 
@@ -118,6 +121,7 @@ export function saveSettings(
     idePreset: normalizeIdePreset(settings.idePreset),
     customIdeName: (settings.customIdeName ?? '').trim(),
     customIdeCommand: (settings.customIdeCommand ?? '').trim(),
+    launchAtLogin: Boolean(settings.launchAtLogin),
   };
   const configPath = path.join(dataDir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify(normalized, null, 2), 'utf-8');

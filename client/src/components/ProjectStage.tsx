@@ -1,4 +1,4 @@
-import { FolderOpen, Play, RotateCw, Square } from 'lucide-react';
+import { FolderOpen, Pencil, Play, RotateCw, Square } from 'lucide-react';
 import type { LogEntry, ProjectState, ServiceState } from '../../../shared/types';
 import { IdeIcon } from './IdeIcon';
 import { LogConsole } from './LogConsole';
@@ -18,8 +18,10 @@ interface ProjectStageProps {
   onRestartProject: (id: string) => void;
   onToggleService: (projectId: string, service: ServiceState) => void;
   onRestartService: (projectId: string, service: ServiceState) => void;
+  onKillConflictAndRetry: (projectId: string, service: ServiceState) => void;
   onOpenFolder: (id: string) => void;
   onOpenIde: (id: string) => void;
+  onEditServices: (project: ProjectState) => void;
 }
 
 export function ProjectStage({
@@ -36,8 +38,10 @@ export function ProjectStage({
   onRestartProject,
   onToggleService,
   onRestartService,
+  onKillConflictAndRetry,
   onOpenFolder,
   onOpenIde,
+  onEditServices,
 }: ProjectStageProps) {
   if (!project) {
     return (
@@ -174,6 +178,19 @@ export function ProjectStage({
               <IdeIcon iconUrl={ideIconUrl} size={16} />
               <span>{ideLabel}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => onEditServices(project)}
+              title="Edit services"
+              aria-label="Edit services"
+              className="h-9 w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--bg-surface-hover)]"
+              style={{
+                color: project.hasCustomOverrides ? 'var(--accent-cyan)' : 'var(--text-muted)',
+              }}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </div>
@@ -187,6 +204,7 @@ export function ProjectStage({
             busy={busyKeys.has(`service:${project.id}:${service.id}`)}
             onToggle={(svc) => onToggleService(project.id, svc)}
             onRestart={(svc) => onRestartService(project.id, svc)}
+            onKillConflictAndRetry={(svc) => onKillConflictAndRetry(project.id, svc)}
           />
         ))}
       </div>

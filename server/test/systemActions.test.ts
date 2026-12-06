@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadSettings, saveSettings } from '../src/config.js';
+import { createDevLauncherApp } from '../src/index.js';
+import type { ServerEvent } from '../../shared/types.js';
 import {
   getAvailableIdes,
   getIdeIconPng,
@@ -91,5 +93,42 @@ describe('systemActions & IDE configuration', () => {
     expect(png).not.toBeNull();
     // Verify PNG magic signature 89 50 4E 47
     expect(png!.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  });
+
+  it('syncs launchAtLogin updates across AppInstance, config.json, and SSE snapshots', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-tray-sync-'));
+    tempDirs.push(dir);
+    let callbackValue: boolean | undefined;
+
+    const instance = await createDevLauncherApp({
+      dataDir: dir,
+      enableWatcher: false,
+      enableTelemetryPoll: false,
+      onSettingsChanged: (next) => {
+        callbackValue = next.launchAtLogin;
+      },
+    });
+
+    try {
+      const events: ServerEvent[] = [];
+      instance.processManager.on('event', (evt: ServerEvent) => events.push(evt));
+
+      expect(instance.getSettings().launchAtLogin).toBe(false);
+      await instance.updateSettings({ launchAtLogin: true });
+
+      expect(instance.getSettings().launchAtLogin).toBe(true);
+      expect(callbackValue).toBe(true);
+      expect(loadSettings(dir).launchAtLogin).toBe(true);
+      expect(
+        events.some((e) => e.type === 'snapshot' && e.data.settings.launchAtLogin === true)
+      ).toBe(true);
+
+      await instance.updateSettings({ launchAtLogin: false });
+      expect(instance.getSettings().launchAtLogin).toBe(false);
+      expect(callbackValue).toBe(false);
+      expect(loadSettings(dir).launchAtLogin).toBe(false);
+    } finally {
+      await instance.close();
+    }
   });
 });

@@ -4,12 +4,14 @@ import type {
   LauncherSettings,
   LogEntry,
   ProjectState,
+  ServiceDefinition,
   ServiceState,
 } from '../../shared/types';
 import { api, subscribeToEvents } from './api';
 import { CommandPalette } from './components/CommandPalette';
 import { ProjectStage } from './components/ProjectStage';
-import { SettingsModal } from './components/SettingsModal';
+import { ServiceEditorModal } from './components/ServiceEditorModal';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 
@@ -36,6 +38,8 @@ export function App() {
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [editingProject, setEditingProject] = useState<ProjectState | null>(null);
   const [connected, setConnected] = useState(true);
   const [toast, setToast] = useState<{ message: string; kind: 'error' | 'info' } | null>(null);
 
@@ -198,6 +202,35 @@ export function App() {
     );
   };
 
+  const handleKillConflictAndRetry = (projectId: string, service: ServiceState) => {
+    const pid = service.portConflict?.pid;
+    if (!pid) return;
+    void withBusy(`service:${projectId}:${service.id}`, async () => {
+      await api.killPort(pid);
+      await api.startService(projectId, service.id);
+      showToast(`Freed port :${service.portConflict?.port} and restarted ${service.name}`, 'info');
+    });
+  };
+
+  const handleSaveProjectServices = async (
+    projectId: string,
+    services: Array<Partial<ServiceDefinition>>
+  ) => {
+    const snap = await api.saveProjectServices(projectId, services);
+    setProjects(snap.projects);
+    setSettings(snap.settings);
+    setAvailableIdes(snap.availableIdes ?? []);
+    showToast('Saved custom services', 'info');
+  };
+
+  const handleResetProjectServices = async (projectId: string) => {
+    const snap = await api.resetProjectServices(projectId);
+    setProjects(snap.projects);
+    setSettings(snap.settings);
+    setAvailableIdes(snap.availableIdes ?? []);
+    showToast('Restored auto-detected services', 'info');
+  };
+
   const handleClearLogs = () => {
     if (!selectedProjectId) return;
     void api.clearLogs(selectedProjectId, activeLogTab === 'all' ? undefined : activeLogTab);
@@ -253,7 +286,10 @@ export function App() {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenCommandPalette={() => setPaletteOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => {
+          setSettingsTab('general');
+          setSettingsOpen(true);
+        }}
       />
 
       {!connected && (
@@ -310,8 +346,10 @@ export function App() {
           onRestartProject={handleRestartProject}
           onToggleService={handleToggleService}
           onRestartService={handleRestartService}
+          onKillConflictAndRetry={handleKillConflictAndRetry}
           onOpenFolder={handleOpenFolder}
           onOpenIde={handleOpenIde}
+          onEditServices={(proj) => setEditingProject(proj)}
         />
       </div>
 
@@ -322,16 +360,29 @@ export function App() {
         onSelectProject={setSelectedProjectId}
         onStartProject={handleStartProject}
         onStopProject={handleStopProject}
+        onOpenActivePorts={() => {
+          setSettingsTab('ports');
+          setSettingsOpen(true);
+        }}
       />
 
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         settings={settings}
         availableIdes={availableIdes}
         projectCount={projects.length}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={handleSaveSettings}
         onRescan={handleRescan}
+      />
+
+      <ServiceEditorModal
+        open={editingProject !== null}
+        project={editingProject}
+        onClose={() => setEditingProject(null)}
+        onSave={handleSaveProjectServices}
+        onReset={handleResetProjectServices}
       />
     </div>
   );

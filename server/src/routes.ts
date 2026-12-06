@@ -1,9 +1,10 @@
 import express, { type Request, type Response } from 'express';
-import type { LauncherSettings, ServerEvent } from '../../shared/types.js';
+import type { IdePresetId, LauncherSettings, ServerEvent, ServiceDefinition } from '../../shared/types.js';
 import { saveSettings } from './config.js';
+import { deleteProjectOverride, saveProjectOverride } from './overrides.js';
+import { killPortProcess, scanListeningPorts } from './portScanner.js';
 import type { ProcessManager } from './processManager.js';
 import { getIdeIconPng, openFolder, openInIde } from './systemActions.js';
-import type { IdePresetId } from '../../shared/types.js';
 
 export interface RouteDeps {
   processManager: ProcessManager;
@@ -153,6 +154,61 @@ export function createApiRouter(deps: RouteDeps): express.Router {
   router.post('/projects/:id/open-ide', handleOpenIde);
   router.post('/projects/:id/open-vscode', handleOpenIde);
 
+  router.get('/ports', async (_req: Request, res: Response) => {
+    try {
+      const managed = deps.processManager.getManagedRootPids();
+      const ports = await scanListeningPorts(managed);
+      res.json({ ports });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Port scan failed' });
+    }
+  });
+
+  router.post('/ports/:pid/kill', async (req: Request, res: Response) => {
+    const pid = Number(req.params.pid);
+    try {
+      await killPortProcess(pid);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Kill process failed' });
+    }
+  });
+
+  router.put('/projects/:id/services', async (req: Request, res: Response) => {
+    const project = deps.processManager.getProject(String(req.params.id));
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    try {
+      const body = req.body as { services?: Array<Partial<ServiceDefinition>> };
+      if (!Array.isArray(body.services)) {
+        res.status(400).json({ error: 'services array is required' });
+        return;
+      }
+      saveProjectOverride(project.path, body.services, deps.dataDir);
+      await deps.onRescan();
+      res.json(deps.processManager.getSnapshot());
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Save services failed' });
+    }
+  });
+
+  router.delete('/projects/:id/services/overrides', async (req: Request, res: Response) => {
+    const project = deps.processManager.getProject(String(req.params.id));
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    try {
+      deleteProjectOverride(project.path, deps.dataDir);
+      await deps.onRescan();
+      res.json(deps.processManager.getSnapshot());
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Reset overrides failed' });
+    }
+  });
+
   router.get('/ide-icon/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id) as IdePresetId;
     try {
@@ -190,6 +246,8 @@ export function createApiRouter(deps: RouteDeps): express.Router {
           typeof body.customIdeCommand === 'string'
             ? body.customIdeCommand
             : current.customIdeCommand,
+        launchAtLogin:
+          typeof body.launchAtLogin === 'boolean' ? body.launchAtLogin : current.launchAtLogin,
       };
       const saved = saveSettings(next, deps.dataDir);
       await deps.onSettingsUpdated(saved);

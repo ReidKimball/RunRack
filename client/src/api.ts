@@ -1,8 +1,10 @@
 import type {
   LauncherSettings,
+  ListeningPort,
   LogEntry,
   ProjectState,
   ServerEvent,
+  ServiceDefinition,
   SnapshotPayload,
 } from '../../shared/types';
 
@@ -80,6 +82,23 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),
+
+  getPorts: () => apiJson<{ ports: ListeningPort[] }>('/api/ports'),
+  killPort: (pid: number) =>
+    apiJson<{ ok: boolean }>(`/api/ports/${encodeURIComponent(String(pid))}/kill`, {
+      method: 'POST',
+    }),
+
+  saveProjectServices: (projectId: string, services: Array<Partial<ServiceDefinition>>) =>
+    apiJson<SnapshotPayload>(`/api/projects/${encodeURIComponent(projectId)}/services`, {
+      method: 'PUT',
+      body: JSON.stringify({ services }),
+    }),
+  resetProjectServices: (projectId: string) =>
+    apiJson<SnapshotPayload>(
+      `/api/projects/${encodeURIComponent(projectId)}/services/overrides`,
+      { method: 'DELETE' }
+    ),
 };
 
 export function subscribeToEvents(

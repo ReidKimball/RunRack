@@ -5,6 +5,7 @@ import type { IdePresetId, LauncherSettings } from '../../shared/types.js';
 
 const VALID_IDE_PRESETS: ReadonlySet<IdePresetId> = new Set<IdePresetId>([
   'vscode',
+  't3code',
   'antigravity',
   'antigravity-ide',
   'devin',

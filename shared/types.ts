@@ -66,6 +66,7 @@ export interface ProjectState {
 
 export type IdePresetId =
   | 'vscode'
+  | 't3code'
   | 'antigravity'
   | 'antigravity-ide'
   | 'devin'

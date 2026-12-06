@@ -19,6 +19,15 @@ export interface PortConflict {
   processName?: string;
 }
 
+export interface MissingDependencyInfo {
+  ecosystem: 'node' | 'python' | 'ruby' | 'php' | 'go' | 'rust' | 'unknown';
+  missingItem: string;
+  reason: string;
+  installCommand?: string;
+  installCwd: string;
+  packageManagerLabel?: string;
+}
+
 export interface ListeningPort {
   port: number;
   pid: number;
@@ -49,6 +58,8 @@ export interface ServiceState extends ServiceDefinition {
   lastExitCode?: number | null;
   lastError?: string;
   portConflict?: PortConflict;
+  missingDependency?: MissingDependencyInfo;
+  installingDependencies?: boolean;
 }
 
 export interface ProjectState {

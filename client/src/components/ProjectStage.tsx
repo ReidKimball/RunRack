@@ -1,4 +1,4 @@
-import { FolderOpen, Pencil, Play, RotateCw, Square } from 'lucide-react';
+import { FolderOpen, Pencil, Play, RotateCw, Square, Terminal } from 'lucide-react';
 import type { LogEntry, ProjectState, ServiceState } from '../../../shared/types';
 import { IdeIcon } from './IdeIcon';
 import { LogConsole } from './LogConsole';
@@ -19,7 +19,9 @@ interface ProjectStageProps {
   onToggleService: (projectId: string, service: ServiceState) => void;
   onRestartService: (projectId: string, service: ServiceState) => void;
   onKillConflictAndRetry: (projectId: string, service: ServiceState) => void;
+  onInstallAndRetry: (projectId: string, service: ServiceState) => void;
   onOpenFolder: (id: string) => void;
+  onOpenTerminal: (id: string) => void;
   onOpenIde: (id: string) => void;
   onEditServices: (project: ProjectState) => void;
 }
@@ -39,10 +41,15 @@ export function ProjectStage({
   onToggleService,
   onRestartService,
   onKillConflictAndRetry,
+  onInstallAndRetry,
   onOpenFolder,
+  onOpenTerminal,
   onOpenIde,
   onEditServices,
 }: ProjectStageProps) {
+  const isMac =
+    typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+
   if (!project) {
     return (
       <main className="flex-1 flex items-center justify-center p-8">
@@ -51,8 +58,9 @@ export function ProjectStage({
             Select a project
           </h2>
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-            Choose a project from the sidebar or press <span className="font-mono">Ctrl+K</span> to
-            jump and launch its dev servers.
+            Choose a project from the sidebar or press{' '}
+            <span className="font-mono">{isMac ? '⌘K' : 'Ctrl+K'}</span> to jump and launch its dev
+            servers.
           </p>
         </div>
       </main>
@@ -156,7 +164,7 @@ export function ProjectStage({
             <button
               type="button"
               onClick={() => onOpenFolder(project.id)}
-              title={`Open ${project.path} in Explorer`}
+              title={`Open ${project.path} in ${isMac ? 'Finder' : 'Explorer'}`}
               className="h-9 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--bg-surface-hover)]"
               style={{
                 color: 'var(--text-secondary)',
@@ -164,6 +172,19 @@ export function ProjectStage({
             >
               <FolderOpen className="w-4 h-4" />
               <span>Open Folder</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenTerminal(project.id)}
+              title={`Open terminal in ${project.path}`}
+              className="h-9 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--bg-surface-hover)]"
+              style={{
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <Terminal className="w-4 h-4" />
+              <span>Terminal</span>
             </button>
 
             <button
@@ -205,6 +226,7 @@ export function ProjectStage({
             onToggle={(svc) => onToggleService(project.id, svc)}
             onRestart={(svc) => onRestartService(project.id, svc)}
             onKillConflictAndRetry={(svc) => onKillConflictAndRetry(project.id, svc)}
+            onInstallAndRetry={(svc) => onInstallAndRetry(project.id, svc)}
           />
         ))}
       </div>

@@ -53,6 +53,11 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(serviceId)}/restart`,
       { method: 'POST' }
     ),
+  installAndRetryService: (projectId: string, serviceId: string) =>
+    apiJson<ProjectState>(
+      `/api/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(serviceId)}/install-and-retry`,
+      { method: 'POST' }
+    ),
 
   getLogs: (projectId: string, serviceId?: string) => {
     const query = serviceId && serviceId !== 'all' ? `?serviceId=${encodeURIComponent(serviceId)}` : '';
@@ -69,6 +74,13 @@ export const api = {
     apiJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/open-folder`, {
       method: 'POST',
     }),
+  openTerminal: (projectId: string) =>
+    apiJson<{ ok: boolean; label: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/open-terminal`,
+      {
+        method: 'POST',
+      }
+    ),
   openIde: (projectId: string) =>
     apiJson<{ ok: boolean; label: string }>(
       `/api/projects/${encodeURIComponent(projectId)}/open-ide`,

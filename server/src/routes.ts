@@ -4,7 +4,7 @@ import { saveSettings } from './config.js';
 import { deleteProjectOverride, saveProjectOverride } from './overrides.js';
 import { killPortProcess, scanListeningPorts } from './portScanner.js';
 import type { ProcessManager } from './processManager.js';
-import { getIdeIconPng, openFolder, openInIde } from './systemActions.js';
+import { getIdeIconPng, openFolder, openInIde, openTerminal } from './systemActions.js';
 
 export interface RouteDeps {
   processManager: ProcessManager;
@@ -106,6 +106,23 @@ export function createApiRouter(deps: RouteDeps): express.Router {
     }
   });
 
+  router.post(
+    '/projects/:id/services/:serviceId/install-and-retry',
+    async (req: Request, res: Response) => {
+      try {
+        const project = await deps.processManager.installDependenciesAndRetry(
+          String(req.params.id),
+          String(req.params.serviceId)
+        );
+        res.json(project);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Dependency install failed',
+        });
+      }
+    }
+  );
+
   router.get('/projects/:id/logs', (req: Request, res: Response) => {
     const projectId = String(req.params.id);
     const serviceId = typeof req.query.serviceId === 'string' && req.query.serviceId !== 'all'
@@ -134,6 +151,20 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Open folder failed' });
+    }
+  });
+
+  router.post('/projects/:id/open-terminal', (req: Request, res: Response) => {
+    const project = deps.processManager.getProject(String(req.params.id));
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    try {
+      const { label } = openTerminal(project.path);
+      res.json({ ok: true, label });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Open terminal failed' });
     }
   });
 

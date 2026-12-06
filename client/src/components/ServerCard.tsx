@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowUpRight, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Package, RotateCw } from 'lucide-react';
 import type { ServiceState } from '../../../shared/types';
 
 interface ServerCardProps {
@@ -8,6 +8,7 @@ interface ServerCardProps {
   onToggle: (service: ServiceState) => void;
   onRestart: (service: ServiceState) => void;
   onKillConflictAndRetry: (service: ServiceState) => void;
+  onInstallAndRetry: (service: ServiceState) => void;
 }
 
 function formatUptime(totalSeconds?: number): string {
@@ -26,7 +27,9 @@ export function ServerCard({
   onToggle,
   onRestart,
   onKillConflictAndRetry,
+  onInstallAndRetry,
 }: ServerCardProps) {
+  const isInstalling = Boolean(service.installingDependencies);
   const isRunning = service.status === 'running';
   const isStarting = service.status === 'starting';
   const isStopping = service.status === 'stopping';
@@ -160,18 +163,22 @@ export function ServerCard({
                 color: 'var(--text-muted)',
               }}
             >
-              {isStarting
-                ? 'Starting…'
-                : isActive
-                  ? 'Active (no port)'
-                  : displayHost
-                    ? `${displayHost} · idle`
-                    : service.command}
+              {isInstalling
+                ? 'Installing dependencies…'
+                : isStarting
+                  ? 'Starting…'
+                  : isActive
+                    ? 'Active (no port)'
+                    : displayHost
+                      ? `${displayHost} · idle`
+                      : service.command}
             </span>
           )}
 
           <div className="text-xs font-mono shrink-0" style={{ color: 'var(--text-muted)' }}>
-            {isActive ? (
+            {isInstalling ? (
+              <span style={{ color: 'var(--accent-amber)' }}>Installing</span>
+            ) : isActive ? (
               <span>
                 {formatUptime(liveUptime)}
                 {typeof service.memoryMb === 'number' && service.memoryMb > 0
@@ -221,7 +228,42 @@ export function ServerCard({
           </div>
         )}
 
-        {isError && service.lastError && !service.portConflict && (
+        {service.missingDependency && !isInstalling && !service.portConflict && (
+          <div
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs"
+            style={{
+              backgroundColor: 'rgba(245, 158, 11, 0.1)',
+              borderColor: 'rgba(245, 158, 11, 0.35)',
+              color: 'var(--accent-amber)',
+            }}
+          >
+            <span
+              className="flex items-center gap-1.5 min-w-0 truncate"
+              title={service.missingDependency.reason}
+            >
+              <Package className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{service.missingDependency.reason}</span>
+            </span>
+            {service.missingDependency.installCommand && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onInstallAndRetry(service)}
+                title={`Runs "${service.missingDependency.installCommand}" and restarts ${service.name}`}
+                className="px-2 py-0.5 rounded font-medium shrink-0 border cursor-pointer disabled:opacity-50 transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                  borderColor: 'rgba(245, 158, 11, 0.45)',
+                  color: 'var(--accent-amber)',
+                }}
+              >
+                Install &amp; Retry
+              </button>
+            )}
+          </div>
+        )}
+
+        {isError && service.lastError && !service.portConflict && !service.missingDependency && (
           <div
             className="text-xs font-mono px-2.5 py-1.5 rounded-md truncate border"
             style={{

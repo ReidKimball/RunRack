@@ -212,6 +212,17 @@ export function App() {
     });
   };
 
+  const handleInstallAndRetry = (projectId: string, service: ServiceState) => {
+    const cmd = service.missingDependency?.installCommand;
+    void withBusy(`service:${projectId}:${service.id}`, async () => {
+      await api.installAndRetryService(projectId, service.id);
+      showToast(
+        cmd ? `Running "${cmd}" for ${service.name}…` : `Installing dependencies for ${service.name}…`,
+        'info'
+      );
+    });
+  };
+
   const handleSaveProjectServices = async (
     projectId: string,
     services: Array<Partial<ServiceDefinition>>
@@ -237,9 +248,17 @@ export function App() {
   };
 
   const handleOpenFolder = (id: string) => {
+    const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
     void api
       .openFolder(id)
-      .then(() => showToast('Opened folder in Explorer', 'info'))
+      .then(() => showToast(isMac ? 'Opened folder in Finder' : 'Opened folder in Explorer', 'info'))
+      .catch(showError);
+  };
+
+  const handleOpenTerminal = (id: string) => {
+    void api
+      .openTerminal(id)
+      .then((res) => showToast(`Opened ${res.label || 'Terminal'}`, 'info'))
       .catch(showError);
   };
 
@@ -347,7 +366,9 @@ export function App() {
           onToggleService={handleToggleService}
           onRestartService={handleRestartService}
           onKillConflictAndRetry={handleKillConflictAndRetry}
+          onInstallAndRetry={handleInstallAndRetry}
           onOpenFolder={handleOpenFolder}
+          onOpenTerminal={handleOpenTerminal}
           onOpenIde={handleOpenIde}
           onEditServices={(proj) => setEditingProject(proj)}
         />

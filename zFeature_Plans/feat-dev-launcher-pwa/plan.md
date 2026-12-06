@@ -103,6 +103,6 @@ npm start
 
 ## Handoff
 
-- **Branch:** `feat-dev-launcher-pwa` (local commit — no GitHub `origin` remote configured yet).
-- **Linear Issue:** [REI-829](https://linear.app/reid-kimball/issue/REI-829/build-dev-launcher-local-web-dashboard-pwa-v5-workbench) moved to **In Review** with synchronized manual test steps.
-- **Live Daemon:** Running locally on `http://localhost:4111` ready for review.
+- **Status:** Shipped and merged to `main`.
+- **Merge Commit:** `93d00541486d386f53c20da1bcebacbb3a667e89` (`feat-dev-launcher-pwa` merged into `main` and deleted locally and on `origin`).
+- **Linear Issue:** [REI-829](https://linear.app/reid-kimball/issue/REI-829/build-dev-launcher-local-web-dashboard-pwa-v5-workbench) — verified **`Done`**.

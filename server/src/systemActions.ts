@@ -10,6 +10,7 @@ interface IdePresetSpec {
   id: Exclude<IdePresetId, 'custom'>;
   label: string;
   windowsCandidates: (localAppData: string, programFiles: string) => string[];
+  macApps: string[];
   cliFallback: string;
 }
 
@@ -22,6 +23,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(prog, 'Microsoft VS Code', 'Code.exe'),
       path.join(local, 'Programs', 'Microsoft VS Code Insiders', 'Code - Insiders.exe'),
     ],
+    macApps: ['Visual Studio Code.app', 'Visual Studio Code - Insiders.app'],
     cliFallback: 'code',
   },
   {
@@ -33,6 +35,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(prog, 't3-code-desktop', 'T3 Code (Beta).exe'),
       path.join(prog, 't3-code-desktop', 'T3 Code.exe'),
     ],
+    macApps: ['T3 Code (Beta).app', 'T3 Code.app'],
     cliFallback: 't3',
   },
   {
@@ -43,6 +46,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(prog, 'Antigravity', 'Antigravity.exe'),
       path.join(local, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe'),
     ],
+    macApps: ['Antigravity.app', 'Antigravity IDE.app'],
     cliFallback: 'antigravity',
   },
   {
@@ -52,6 +56,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(local, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe'),
       path.join(prog, 'Antigravity IDE', 'Antigravity IDE.exe'),
     ],
+    macApps: ['Antigravity IDE.app'],
     cliFallback: 'antigravity',
   },
   {
@@ -62,6 +67,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(prog, 'Devin', 'Devin.exe'),
       path.join(local, 'devin', 'cli', 'bin', 'devin.exe'),
     ],
+    macApps: ['Devin.app'],
     cliFallback: 'devin',
   },
   {
@@ -71,6 +77,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(local, 'Programs', 'cursor', 'Cursor.exe'),
       path.join(prog, 'cursor', 'Cursor.exe'),
     ],
+    macApps: ['Cursor.app'],
     cliFallback: 'cursor',
   },
   {
@@ -81,6 +88,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(local, 'Programs', 'Windsurf Next', 'Windsurf - Next.exe'),
       path.join(prog, 'Windsurf', 'Windsurf.exe'),
     ],
+    macApps: ['Windsurf.app', 'Windsurf - Next.app'],
     cliFallback: 'windsurf',
   },
   {
@@ -90,6 +98,7 @@ const IDE_PRESETS: IdePresetSpec[] = [
       path.join(local, 'Programs', 'Kiro', 'Kiro.exe'),
       path.join(prog, 'Kiro', 'Kiro.exe'),
     ],
+    macApps: ['Kiro.app'],
     cliFallback: 'kiro',
   },
 ];
@@ -99,6 +108,63 @@ function getWindowsDirs(): { localAppData: string; programFiles: string } {
     localAppData: process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'),
     programFiles: process.env.ProgramFiles ?? 'C:\\Program Files',
   };
+}
+
+export function findMacAppBundle(
+  appNames: string[],
+  searchDirs: string[] = ['/Applications', path.join(os.homedir(), 'Applications')]
+): string | undefined {
+  for (const dir of searchDirs) {
+    for (const appName of appNames) {
+      const fullPath = path.join(dir, appName);
+      if (fs.existsSync(fullPath)) {
+        return fullPath;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function parseMacInfoPlistIconFile(plistContent: string): string | null {
+  const match = plistContent.match(
+    /<key>\s*CFBundleIconFile\s*<\/key>\s*<string>\s*([^<]+?)\s*<\/string>/i
+  );
+  if (!match) return null;
+  const raw = match[1].trim();
+  if (!raw) return null;
+  return raw.toLowerCase().endsWith('.icns') ? raw : `${raw}.icns`;
+}
+
+export function findMacAppIcnsPath(appBundlePath: string): string | null {
+  const resourcesDir = path.join(appBundlePath, 'Contents', 'Resources');
+  if (!fs.existsSync(resourcesDir)) return null;
+
+  const plistPath = path.join(appBundlePath, 'Contents', 'Info.plist');
+  if (fs.existsSync(plistPath)) {
+    try {
+      const content = fs.readFileSync(plistPath, 'utf-8');
+      const iconFile = parseMacInfoPlistIconFile(content);
+      if (iconFile) {
+        const direct = path.join(resourcesDir, iconFile);
+        if (fs.existsSync(direct)) return direct;
+      }
+    } catch {
+      // Binary plist or unreadable; fall back to scanning Resources/*.icns
+    }
+  }
+
+  try {
+    const entries = fs
+      .readdirSync(resourcesDir)
+      .filter((name) => name.toLowerCase().endsWith('.icns'))
+      .sort((a, b) => a.length - b.length);
+    if (entries.length > 0) {
+      return path.join(resourcesDir, entries[0]);
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 export function getAvailableIdes(): IdeOption[] {
@@ -112,6 +178,8 @@ export function getAvailableIdes(): IdeOption[] {
           break;
         }
       }
+    } else if (process.platform === 'darwin') {
+      resolvedPath = findMacAppBundle(preset.macApps);
     }
     return {
       id: preset.id,
@@ -131,10 +199,65 @@ export function getAvailableIdes(): IdeOption[] {
   return options;
 }
 
+export function extractMacAppIconPng(appBundlePath: string): Promise<Buffer | null> {
+  const normalized = path.normalize(appBundlePath);
+  if (iconCache.has(normalized)) {
+    return Promise.resolve(iconCache.get(normalized) ?? null);
+  }
+  if (process.platform !== 'darwin' || !fs.existsSync(normalized)) {
+    iconCache.set(normalized, null);
+    return Promise.resolve(null);
+  }
+
+  const icnsPath = findMacAppIcnsPath(normalized);
+  if (!icnsPath) {
+    iconCache.set(normalized, null);
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve) => {
+    const tmpOut = path.join(
+      os.tmpdir(),
+      `dev-launcher-icon-${Date.now()}-${Math.random().toString(36).slice(2)}.png`
+    );
+    execFile(
+      '/usr/bin/sips',
+      ['-s', 'format', 'png', '-z', '64', '64', icnsPath, '--out', tmpOut],
+      { timeout: 6000 },
+      (err) => {
+        if (err || !fs.existsSync(tmpOut)) {
+          iconCache.set(normalized, null);
+          resolve(null);
+          return;
+        }
+        try {
+          const buf = fs.readFileSync(tmpOut);
+          fs.rmSync(tmpOut, { force: true });
+          const isPng =
+            buf.length > 8 &&
+            buf[0] === 0x89 &&
+            buf[1] === 0x50 &&
+            buf[2] === 0x4e &&
+            buf[3] === 0x47;
+          const result = isPng ? buf : null;
+          iconCache.set(normalized, result);
+          resolve(result);
+        } catch {
+          iconCache.set(normalized, null);
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
 export function extractExeIconPng(exePath: string): Promise<Buffer | null> {
   const normalized = path.normalize(exePath);
   if (iconCache.has(normalized)) {
     return Promise.resolve(iconCache.get(normalized) ?? null);
+  }
+  if (process.platform === 'darwin') {
+    return extractMacAppIconPng(normalized);
   }
   if (process.platform !== 'win32' || !fs.existsSync(normalized)) {
     iconCache.set(normalized, null);
@@ -168,7 +291,12 @@ export function extractExeIconPng(exePath: string): Promise<Buffer | null> {
         }
         try {
           const buf = Buffer.from(b64, 'base64');
-          const isPng = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+          const isPng =
+            buf.length > 8 &&
+            buf[0] === 0x89 &&
+            buf[1] === 0x50 &&
+            buf[2] === 0x4e &&
+            buf[3] === 0x47;
           const result = isPng ? buf : null;
           iconCache.set(normalized, result);
           resolve(result);
@@ -197,10 +325,13 @@ export async function getIdeIconPng(
   return extractExeIconPng(available.resolvedPath);
 }
 
-export function resolveIdeExecutable(settings: Pick<LauncherSettings, 'idePreset' | 'customIdeName' | 'customIdeCommand'>): {
+export function resolveIdeExecutable(
+  settings: Pick<LauncherSettings, 'idePreset' | 'customIdeName' | 'customIdeCommand'>
+): {
   label: string;
   command: string;
   useShell: boolean;
+  isMacAppBundle?: boolean;
 } {
   if (settings.idePreset === 'custom') {
     const rawCmd = (settings.customIdeCommand ?? '').trim();
@@ -208,8 +339,14 @@ export function resolveIdeExecutable(settings: Pick<LauncherSettings, 'idePreset
       throw new Error('Custom IDE command is empty. Set an executable or command in Settings.');
     }
     const label = (settings.customIdeName ?? '').trim() || 'Custom IDE';
-    // If the user pointed directly to an existing .exe file without extra args, spawn directly
     const unquoted = rawCmd.replace(/^"|"$/g, '');
+    if (
+      process.platform === 'darwin' &&
+      unquoted.toLowerCase().endsWith('.app') &&
+      fs.existsSync(unquoted)
+    ) {
+      return { label, command: unquoted, useShell: false, isMacAppBundle: true };
+    }
     if (fs.existsSync(unquoted) && !rawCmd.includes('{path}')) {
       return { label, command: unquoted, useShell: false };
     }
@@ -223,6 +360,13 @@ export function resolveIdeExecutable(settings: Pick<LauncherSettings, 'idePreset
       if (fs.existsSync(candidate)) {
         return { label: preset.label, command: candidate, useShell: false };
       }
+    }
+    return { label: preset.label, command: preset.cliFallback, useShell: true };
+  }
+  if (process.platform === 'darwin') {
+    const appPath = findMacAppBundle(preset.macApps);
+    if (appPath) {
+      return { label: preset.label, command: appPath, useShell: false, isMacAppBundle: true };
     }
     return { label: preset.label, command: preset.cliFallback, useShell: true };
   }
@@ -306,27 +450,33 @@ function runT3AppOnce(shimPath: string, projectPath: string): Promise<boolean> {
   });
 }
 
-function openInT3Code(projectPath: string, desktopExePath?: string): void {
+function openInT3Code(projectPath: string, desktopAppPath?: string): void {
   const shimPath = resolveT3CliShim();
 
   void (async () => {
-    // 1. If T3 Code is already running, `t3 app "<path>"` activates it and opens the exact project
     const openedImmediately = await runT3AppOnce(shimPath, projectPath);
     if (openedImmediately) return;
 
-    // 2. Otherwise launch T3 Code desktop app first, then retry `t3 app "<path>"` until its control pipe is ready
-    const exeToLaunch =
-      desktopExePath && fs.existsSync(desktopExePath)
-        ? desktopExePath
+    const appToLaunch =
+      desktopAppPath && fs.existsSync(desktopAppPath)
+        ? desktopAppPath
         : getAvailableIdes().find((i) => i.id === 't3code')?.resolvedPath;
 
-    if (exeToLaunch && fs.existsSync(exeToLaunch)) {
-      const child = spawn(exeToLaunch, [], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: false,
-      });
-      child.unref();
+    if (appToLaunch && fs.existsSync(appToLaunch)) {
+      if (process.platform === 'darwin' && appToLaunch.toLowerCase().endsWith('.app')) {
+        const child = spawn('open', ['-a', appToLaunch], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+      } else {
+        const child = spawn(appToLaunch, [], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: false,
+        });
+        child.unref();
+      }
     } else {
       return;
     }
@@ -347,12 +497,21 @@ export function openInIde(
   if (!fs.existsSync(normalized)) {
     throw new Error(`Directory does not exist: ${normalized}`);
   }
-  const { label, command, useShell } = resolveIdeExecutable(settings);
+  const { label, command, useShell, isMacAppBundle } = resolveIdeExecutable(settings);
 
   // T3 Code opens projects via its `t3 app "<path>"` CLI shim rather than a positional exe arg
   if (settings.idePreset === 't3code' || isT3CodeExecutable(command)) {
-    const exePath = !useShell && fs.existsSync(command) ? command : undefined;
-    openInT3Code(normalized, exePath);
+    const appPath = !useShell && fs.existsSync(command) ? command : undefined;
+    openInT3Code(normalized, appPath);
+    return { label };
+  }
+
+  if (isMacAppBundle) {
+    const child = spawn('open', ['-a', command, normalized], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
     return { label };
   }
 

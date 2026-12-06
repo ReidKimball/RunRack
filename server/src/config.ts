@@ -21,7 +21,26 @@ function normalizeIdePreset(value: unknown): IdePresetId {
     : 'vscode';
 }
 
-export const DEFAULT_ROOT_FOLDER = path.join(os.homedir(), 'Documents', 'Programming');
+export function resolveDefaultRootFolder(): string {
+  const home = os.homedir();
+  const candidates =
+    process.platform === 'win32'
+      ? [path.join(home, 'Documents', 'Programming')]
+      : [
+          path.join(home, 'Documents', 'Programming'),
+          path.join(home, 'Projects'),
+          path.join(home, 'Developer'),
+          path.join(home, 'Code'),
+          path.join(home, 'Documents'),
+        ];
+
+  for (const dir of candidates) {
+    if (fs.existsSync(dir)) return dir;
+  }
+  return candidates[0];
+}
+
+export const DEFAULT_ROOT_FOLDER = resolveDefaultRootFolder();
 
 export const DEFAULT_IGNORED_FOLDERS = [
   'dev launcher',

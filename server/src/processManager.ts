@@ -106,24 +106,92 @@ function killProcessTreeWindows(pid: number): Promise<void> {
         resolve();
       });
     } else {
-      try {
-        process.kill(-pid, 'SIGTERM');
-      } catch {
+      const sendSignal = (sig: NodeJS.Signals) => {
         try {
-          process.kill(pid, 'SIGTERM');
+          process.kill(-pid, sig);
         } catch {
-          // already dead
+          try {
+            process.kill(pid, sig);
+          } catch {
+            // already dead
+          }
         }
-      }
-      resolve();
+      };
+      sendSignal('SIGTERM');
+      const escalate = setTimeout(() => {
+        sendSignal('SIGKILL');
+        resolve();
+      }, 1200);
+      escalate.unref?.();
+      // Check quickly if process already exited
+      setTimeout(() => {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          clearTimeout(escalate);
+          resolve();
+        }
+      }, 250).unref?.();
     }
   });
 }
 
+export function parseUnixPsMemoryMb(stdout: string, rootPids: number[]): Map<number, number> {
+  const childrenMap = new Map<number, number[]>();
+  const rssKibByPid = new Map<number, number>();
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const parts = rawLine.trim().split(/\s+/);
+    if (parts.length < 3) continue;
+    const pid = Number(parts[0]);
+    const ppid = Number(parts[1]);
+    const rssKib = Number(parts[2]);
+    if (!Number.isInteger(pid) || !Number.isInteger(ppid) || Number.isNaN(rssKib)) continue;
+    rssKibByPid.set(pid, rssKib);
+    const arr = childrenMap.get(ppid) ?? [];
+    arr.push(pid);
+    childrenMap.set(ppid, arr);
+  }
+
+  const totals = new Map<number, number>();
+  for (const rootPid of rootPids) {
+    let totalKib = 0;
+    const visited = new Set<number>();
+    const queue = [rootPid];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (visited.has(cur)) continue;
+      visited.add(cur);
+      totalKib += rssKibByPid.get(cur) ?? 0;
+      for (const childPid of childrenMap.get(cur) ?? []) {
+        if (!visited.has(childPid)) queue.push(childPid);
+      }
+    }
+    totals.set(rootPid, Math.round(totalKib / 1024));
+  }
+  return totals;
+}
+
 function queryProcessTreeMemoryMb(rootPids: number[]): Promise<Map<number, number>> {
   return new Promise((resolve) => {
-    if (rootPids.length === 0 || process.platform !== 'win32') {
+    if (rootPids.length === 0) {
       resolve(new Map());
+      return;
+    }
+
+    if (process.platform !== 'win32') {
+      execFile(
+        'ps',
+        ['-eo', 'pid=,ppid=,rss='],
+        { timeout: 4000, maxBuffer: 2 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout.trim()) {
+            resolve(new Map());
+            return;
+          }
+          resolve(parseUnixPsMemoryMb(stdout, rootPids));
+        }
+      );
       return;
     }
 

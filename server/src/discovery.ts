@@ -119,23 +119,42 @@ function inferFramework(
   return { expectedPort: explicitPort };
 }
 
-function findPythonExecutable(serviceDir: string, projectDir: string): string {
+function findPythonInVenvDir(venvDir: string): string | null {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(venvDir, 'Scripts', 'python.exe'),
+          path.join(venvDir, 'bin', 'python3'),
+          path.join(venvDir, 'bin', 'python'),
+        ]
+      : [
+          path.join(venvDir, 'bin', 'python3'),
+          path.join(venvDir, 'bin', 'python'),
+          path.join(venvDir, 'Scripts', 'python.exe'),
+        ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return `"${candidate}"`;
+  }
+  return null;
+}
+
+export function findPythonExecutable(serviceDir: string, projectDir: string): string {
   const candidates = [serviceDir, projectDir];
   for (const base of candidates) {
-    const direct = path.join(base, '.venv', 'Scripts', 'python.exe');
-    if (fs.existsSync(direct)) return `"${direct}"`;
+    const direct = findPythonInVenvDir(path.join(base, '.venv'));
+    if (direct) return direct;
     try {
       for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
         if (entry.isDirectory() && (entry.name.startsWith('.venv') || entry.name === 'venv')) {
-          const p = path.join(base, entry.name, 'Scripts', 'python.exe');
-          if (fs.existsSync(p)) return `"${p}"`;
+          const found = findPythonInVenvDir(path.join(base, entry.name));
+          if (found) return found;
         }
       }
     } catch {
       // ignore unreadable dirs
     }
   }
-  return 'python';
+  return process.platform === 'win32' ? 'python' : 'python3';
 }
 
 function detectPythonService(

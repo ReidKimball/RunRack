@@ -14,6 +14,9 @@ export function TopBar({
   onOpenSettings,
 }: TopBarProps) {
   const nextThemeLabel = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  const isMac =
+    typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+  const shortcutLabel = isMac ? '⌘K' : 'Ctrl K';
 
   return (
     <header
@@ -86,7 +89,7 @@ export function TopBar({
           borderColor: 'var(--border-strong)',
           color: 'var(--text-muted)',
         }}
-        title="Search or launch a project (Ctrl+K)"
+        title={`Search or launch a project (${shortcutLabel})`}
       >
         <span className="flex items-center gap-2 truncate">
           <Search className="w-3.5 h-3.5 shrink-0" />
@@ -100,7 +103,7 @@ export function TopBar({
             color: 'var(--text-secondary)',
           }}
         >
-          Ctrl K
+          {shortcutLabel}
         </kbd>
       </button>
 

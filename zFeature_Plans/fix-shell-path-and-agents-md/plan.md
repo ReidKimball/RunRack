@@ -65,6 +65,6 @@ npm install && npm run dist:mac
 
 ## Handoff
 
-- **Branch:** `fix-shell-path-and-agents-md` (pushed to `origin`)
-- **Pull Request:** [#5](https://github.com/ReidKimball/Dev-Launcher/pull/5)
-- **Linear Issue:** [REI-842](https://linear.app/reid-kimball/issue/REI-842/fix-macos-gui-path-hydration-cross-platform-missing-command-hints-and) — verified **`In Review`**
+- **Status:** **`Done`**
+- **Pull Request:** [#5](https://github.com/ReidKimball/Dev-Launcher/pull/5) (merged to `main` at `48eff5e`; branch `fix-shell-path-and-agents-md` deleted)
+- **Linear Issue:** [REI-842](https://linear.app/reid-kimball/issue/REI-842/fix-macos-gui-path-hydration-cross-platform-missing-command-hints-and) — verified **`Done`**

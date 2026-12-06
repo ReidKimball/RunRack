@@ -80,6 +80,6 @@ npm run dist:mac
 
 ## Handoff
 
-- **Branch:** `feat-macos-parity` (pushed to `origin`)
-- **Pull Request:** [#3](https://github.com/ReidKimball/Dev-Launcher/pull/3)
-- **Linear Issue:** [REI-836](https://linear.app/reid-kimball/issue/REI-836/add-macos-parity-ide-detectionicons-ram-telemetry-python-venvs-cmd) — verified **`In Review`**
+- **Status:** **`Done`**
+- **Pull Request:** [#3](https://github.com/ReidKimball/Dev-Launcher/pull/3) (merged to `main` at `c5760d1`; branch `feat-macos-parity` deleted)
+- **Linear Issue:** [REI-836](https://linear.app/reid-kimball/issue/REI-836/add-macos-parity-ide-detectionicons-ram-telemetry-python-venvs-cmd) — verified **`Done`**

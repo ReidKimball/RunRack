@@ -9,6 +9,7 @@ import { discoverProjects, watchRootFolders } from './discovery.js';
 import { loadOverrides } from './overrides.js';
 import { ProcessManager } from './processManager.js';
 import { createApiRouter } from './routes.js';
+import { hydrateShellPath } from './shellEnv.js';
 
 export interface AppInstance {
   app: express.Express;
@@ -41,6 +42,7 @@ export async function createDevLauncherApp(options?: {
   enableTelemetryPoll?: boolean;
   onSettingsChanged?: (settings: LauncherSettings) => void;
 }): Promise<AppInstance> {
+  hydrateShellPath();
   let settings: LauncherSettings = loadSettings(options?.dataDir);
   const processManager = new ProcessManager(settings, options?.enableTelemetryPoll ?? true);
   let stopWatch: () => void = () => {};

@@ -61,7 +61,9 @@ Issues: [REI-831](https://linear.app/reid-kimball/issue/REI-831/fix-opening-proj
 
 ## Handoff
 
-- **Branch:** `fix-t3code-open-project` (pushed to `origin`)
-- **Pull Request:** [#2](https://github.com/ReidKimball/Dev-Launcher/pull/2)
-- **Linear Issue:** [REI-831](https://linear.app/reid-kimball/issue/REI-831/fix-opening-projects-in-t3-code-via-t3-app-cli-add-built-in-t3-code) — verified **`In Review`**
+- **Status:** Shipped and merged to `main`.
+- **Pull Request:** [#2](https://github.com/ReidKimball/Dev-Launcher/pull/2) (`MERGED`)
+- **Merge Commit:** `bea94b317659483d5c7b4d06de9257a8f1f21904` (`bea94b3`)
+- **Linear Issue:** [REI-831](https://linear.app/reid-kimball/issue/REI-831/fix-opening-projects-in-t3-code-via-t3-app-cli-add-built-in-t3-code) — verified **`Done`**
+- **Branch Cleanup:** `fix-t3code-open-project` deleted locally and on `origin`.
 - **Windows Installer:** `C:\Users\Reid\Documents\Programming\dev launcher\release\Dev Launcher Setup 2.0.0.exe`

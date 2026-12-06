@@ -103,4 +103,7 @@ C:\Users\Reid\Documents\Programming\dev launcher\release\Dev Launcher Setup 2.0.
 
 ## Handoff
 
-*(Updating PR link and Linear `In Review` confirmation next.)*
+- **Branch:** `feat-electron-desktop-v2` (pushed to `origin`)
+- **Pull Request:** [#1](https://github.com/ReidKimball/Dev-Launcher/pull/1)
+- **Linear Issue:** [REI-830](https://linear.app/reid-kimball/issue/REI-830/dev-launcher-v2-electron-desktop-app-system-tray-rogue-port-killer-and) — verified **`In Review`**
+- **Windows Installer:** `C:\Users\Reid\Documents\Programming\dev launcher\release\Dev Launcher Setup 2.0.0.exe` (118.8 MB)

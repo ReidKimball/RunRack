@@ -10,6 +10,7 @@ import type {
   SnapshotPayload,
 } from '../../shared/types.js';
 import { getAvailableIdes } from './systemActions.js';
+import type { AppLogger } from './diagnostics.js';
 import {
   extractConflictPortFromLine,
   findProcessOnPort,
@@ -263,13 +264,19 @@ export class ProcessManager extends EventEmitter {
   private handles = new Map<string, RunningHandle>(); // key: `${projectId}::${serviceId}`
   private logs = new Map<string, LogEntry[]>(); // key: `${projectId}::${serviceId}`
   private settings: LauncherSettings;
+  private readonly logger?: Pick<AppLogger, 'info' | 'warn' | 'error'>;
   private logSeq = 1;
   private pollTimer: NodeJS.Timeout | null = null;
   private pollingInFlight = false;
 
-  constructor(settings: LauncherSettings, enableTelemetryPoll = true) {
+  constructor(
+    settings: LauncherSettings,
+    enableTelemetryPoll = true,
+    logger?: Pick<AppLogger, 'info' | 'warn' | 'error'>
+  ) {
     super();
     this.settings = settings;
+    this.logger = logger;
     if (enableTelemetryPoll) {
       this.pollTimer = setInterval(() => {
         void this.pollTelemetry();
@@ -537,6 +544,7 @@ export class ProcessManager extends EventEmitter {
     if (!pid) {
       service.status = 'error';
       service.lastError = 'Failed to spawn process';
+      this.logger?.error('process', `Failed to spawn service ${projectId}/${service.name}`);
       this.recomputeProjectCounts(project);
       this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
       return project;
@@ -601,6 +609,7 @@ export class ProcessManager extends EventEmitter {
         live.service.status = 'error';
         live.service.lastError = err.message;
       }
+      this.logger?.error('process', `Service ${projectId}/${serviceName} error`, err);
       this.pushLog(projectId, serviceId, serviceName, 'stderr', `Process error: ${err.message}`);
       this.cleanupHandle(key, handle);
     });
@@ -647,6 +656,8 @@ export class ProcessManager extends EventEmitter {
           }
           live.service.lastError = missingDep?.reason ?? hint ?? `Exited with code ${code ?? 'unknown'}`;
         }
+        const reason = missingDep?.reason ?? hint ?? `Exited with code ${code ?? 'unknown'}`;
+        this.logger?.warn('process', `Service ${projectId}/${serviceName} exited (${code ?? 'unknown'}): ${reason}`);
         this.pushLog(
           projectId,
           serviceId,
@@ -847,6 +858,10 @@ export class ProcessManager extends EventEmitter {
         live.service.lastExitCode = code;
         live.service.lastError = `Dependency install failed (exit ${code ?? 'unknown'})`;
       }
+      this.logger?.error(
+        'deps',
+        `Dependency install failed for ${projectId}/${serviceName} (exit ${code ?? 'unknown'})`
+      );
       this.pushLog(
         projectId,
         serviceId,
@@ -910,6 +925,10 @@ export class ProcessManager extends EventEmitter {
     const conflictPort = extractConflictPortFromLine(clean);
     if (conflictPort !== null) {
       service.portConflict = { port: conflictPort };
+      this.logger?.warn(
+        'ports',
+        `Port conflict on :${conflictPort} while starting ${handle.projectId}/${serviceName}`
+      );
       this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
       void findProcessOnPort(conflictPort).then((info) => {
         const current = this.getLiveService(handle.projectId, handle.serviceId);

@@ -1,0 +1,313 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DiagnosticsResponse, SnapshotPayload } from '../../shared/types.js';
+import {
+  buildGitHubBugUrl,
+  buildGitHubFeatureUrl,
+  buildTallyFeedbackUrl,
+  platformToGitHubOsOption,
+} from '../../shared/feedbackLinks.js';
+import {
+  AppLogger,
+  buildDiagnosticsReport,
+  formatDiagnosticsMarkdown,
+  scrubSensitiveText,
+} from '../src/diagnostics.js';
+import { createDevLauncherApp, type AppInstance } from '../src/index.js';
+
+const tempDirs: string[] = [];
+const activeApps: Array<{ instance: AppInstance; server: http.Server }> = [];
+
+afterEach(async () => {
+  while (activeApps.length > 0) {
+    const entry = activeApps.pop()!;
+    await new Promise<void>((resolve) => entry.server.close(() => resolve()));
+    await entry.instance.close();
+  }
+  while (tempDirs.length > 0) {
+    fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe('scrubSensitiveText', () => {
+  it('replaces Windows, macOS, and Linux home directory paths with ~', () => {
+    expect(
+      scrubSensitiveText('Error reading C:\\Users\\Alice\\Documents\\Programming\\my-app\\package.json', {
+        homeDir: 'C:\\Users\\Alice',
+      })
+    ).toBe('Error reading ~\\Documents\\Programming\\my-app\\package.json');
+
+    expect(
+      scrubSensitiveText('Spawn failed at c:/Users/Alice/.t3/bin/t3.cmd and D:\\Users\\Bob\\repo', {
+        homeDir: 'C:\\Users\\Alice',
+      })
+    ).toBe('Spawn failed at ~/.t3/bin/t3.cmd and ~\\repo');
+
+    expect(
+      scrubSensitiveText('Missing venv in /Users/alice/Projects/fastapi-app/.venv/bin/python3', {
+        homeDir: '/Users/alice',
+      })
+    ).toBe('Missing venv in ~/Projects/fastapi-app/.venv/bin/python3');
+
+    expect(
+      scrubSensitiveText('Permission denied: /home/devuser/code/service/start.sh', {
+        homeDir: '/home/devuser',
+      })
+    ).toBe('Permission denied: ~/code/service/start.sh');
+  });
+
+  it('redacts env assignments, Bearer tokens, standalone API tokens, and URL credentials', () => {
+    const raw = [
+      'OPENAI_API_KEY=sk-proj-1234567890abcdefghijklmnop',
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret',
+      'token ghp_1234567890abcdefghijklmnop leaked',
+      'DATABASE_URL=postgres://admin:supersecret@localhost:5432/mydb',
+      'https://user:my_pass123@example.com/hook',
+    ].join(' | ');
+
+    const scrubbed = scrubSensitiveText(raw, { homeDir: 'C:\\Users\\Alice' });
+    expect(scrubbed).not.toContain('sk-proj-1234567890');
+    expect(scrubbed).not.toContain('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9');
+    expect(scrubbed).not.toContain('ghp_1234567890');
+    expect(scrubbed).not.toContain('supersecret');
+    expect(scrubbed).not.toContain('my_pass123');
+    expect(scrubbed).toContain('OPENAI_API_KEY=[REDACTED]');
+    expect(scrubbed).toContain('Bearer [REDACTED]');
+    expect(scrubbed).toContain('https://[REDACTED]@example.com/hook');
+  });
+});
+
+describe('AppLogger', () => {
+  it('writes scrubbed lines and rotates app.log to app.log.1 when maxBytes is exceeded', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-log-'));
+    tempDirs.push(dataDir);
+
+    const logger = new AppLogger({
+      dataDir,
+      maxBytes: 220,
+      homeDir: 'C:\\Users\\TestDev',
+    });
+
+    logger.info('startup', 'Booting from C:\\Users\\TestDev\\Documents\\app');
+    logger.warn('ports', 'Port 5173 conflict with API_SECRET=topsecretvalue123');
+    logger.error('process', 'Service web crashed\nwith multiline stack at C:\\Users\\TestDev\\web');
+    logger.error('deps', 'Install failed with token ghp_abcdefghijklmnopqrstuvwxyz1234');
+
+    const mainLog = path.join(dataDir, 'app.log');
+    const backupLog = path.join(dataDir, 'app.log.1');
+    expect(fs.existsSync(mainLog)).toBe(true);
+    expect(fs.existsSync(backupLog)).toBe(true);
+
+    const recent = logger.readRecentLines(10);
+    expect(recent.length).toBe(4);
+    const joined = recent.join('\n');
+    expect(joined).toContain('~\\Documents\\app');
+    expect(joined).toContain('API_SECRET=[REDACTED]');
+    expect(joined).toContain('Service web crashed | with multiline stack at ~\\web');
+    expect(joined).not.toContain('TestDev');
+    expect(joined).not.toContain('topsecretvalue123');
+    expect(joined).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz1234');
+  });
+});
+
+describe('Diagnostics report & GET /api/diagnostics', () => {
+  it('formats a clean Markdown diagnostics summary with zero raw home paths', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-diag-unit-'));
+    tempDirs.push(dataDir);
+    const homeDir = path.dirname(dataDir);
+    const logger = new AppLogger({ dataDir, homeDir });
+    logger.warn('discovery', `Missing folder under ${homeDir}${path.sep}Projects`);
+
+    const fakeSnapshot: SnapshotPayload = {
+      projects: [],
+      settings: {
+        rootFolders: [`${homeDir}${path.sep}Projects`],
+        ignoredFolders: [],
+        port: 4111,
+        idePreset: 't3code',
+        launchAtLogin: false,
+      },
+      availableIdes: [
+        { id: 'vscode', label: 'VS Code', installed: true, resolvedPath: `${homeDir}/vscode` },
+        { id: 't3code', label: 'T3 Code', installed: true, resolvedPath: `${homeDir}/.t3/bin/t3` },
+        { id: 'cursor', label: 'Cursor', installed: false },
+        { id: 'custom', label: 'Custom IDE', installed: true },
+      ],
+      totalRunningProjects: 0,
+      totalRunningServices: 0,
+      totalMemoryMb: 0,
+    };
+
+    const report = buildDiagnosticsReport({
+      snapshot: fakeSnapshot,
+      dataDir,
+      runtimeMode: 'electron-packaged',
+      logger,
+      platform: 'darwin',
+      arch: 'arm64',
+      osRelease: '24.2.0',
+      nodeVersion: 'v22.15.0',
+      homeDir,
+      appVersion: '2.0.0',
+    });
+
+    expect(report.detectedIdes).toEqual(['VS Code', 'T3 Code']);
+    expect(report.runtimeMode).toBe('electron-packaged');
+    expect(report.logFilePath.startsWith('~')).toBe(true);
+
+    const md = formatDiagnosticsMarkdown(report);
+    expect(md).toContain('- **App Version:** 2.0.0');
+    expect(md).toContain('- **OS:** darwin (arm64)');
+    expect(md).toContain('- **Runtime:** electron-packaged (Node v22.15.0)');
+    expect(md).toContain('- **Detected IDEs:** VS Code, T3 Code');
+    expect(md).not.toContain(homeDir);
+  });
+
+  it('serves GET /api/diagnostics from createDevLauncherApp with scrubbed paths and startup log', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-roots-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-api-data-'));
+    tempDirs.push(rootDir, dataDir);
+
+    fs.writeFileSync(
+      path.join(dataDir, 'config.json'),
+      JSON.stringify({ rootFolders: [rootDir], ignoredFolders: [], port: 4111, idePreset: 'vscode' }),
+      'utf-8'
+    );
+
+    const instance = await createDevLauncherApp({
+      dataDir,
+      enableWatcher: false,
+      enableTelemetryPoll: false,
+      runtimeMode: 'electron-dev',
+    });
+
+    const server = await new Promise<http.Server>((resolve) => {
+      const srv = instance.app.listen(0, '127.0.0.1', () => resolve(srv));
+    });
+    activeApps.push({ instance, server });
+
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const res = await fetch(`http://127.0.0.1:${port}/api/diagnostics`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as DiagnosticsResponse;
+
+    expect(body.report.appVersion).toBe('2.0.0');
+    expect(body.report.runtimeMode).toBe('electron-dev');
+    expect(body.report.recentErrors.some((line) => line.includes('[startup]'))).toBe(true);
+    expect(body.markdown).toContain('### Environment');
+    expect(body.markdown).toContain('### Recent Internal Log (app.log)');
+    expect(body.markdown).not.toContain(os.homedir());
+  });
+});
+
+describe('Feedback & GitHub Issue Form URL builders', () => {
+  it('maps platforms cleanly and builds Tally URLs only when configured', () => {
+    expect(platformToGitHubOsOption('win32')).toBe('Windows');
+    expect(platformToGitHubOsOption('darwin')).toBe('macOS');
+    expect(platformToGitHubOsOption('linux')).toBe('Linux');
+    expect(platformToGitHubOsOption('freebsd')).toBe('Other');
+
+    expect(
+      buildTallyFeedbackUrl({
+        baseUrl: '',
+        appVersion: '2.0.0',
+        platform: 'win32',
+        arch: 'x64',
+      })
+    ).toBeNull();
+
+    const tally = buildTallyFeedbackUrl({
+      baseUrl: 'https://tally.so/r/wxyz12',
+      appVersion: '2.0.0',
+      platform: 'darwin',
+      arch: 'arm64',
+      category: 'workflow-friction',
+      feedback: 'Hard to spot active ports',
+      wish: 'Pin running projects',
+    });
+    expect(tally).not.toBeNull();
+    const parsedTally = new URL(tally!);
+    expect(parsedTally.searchParams.get('v')).toBe('2.0.0');
+    expect(parsedTally.searchParams.get('os')).toBe('darwin');
+    expect(parsedTally.searchParams.get('arch')).toBe('arm64');
+    expect(parsedTally.searchParams.get('category')).toBe('workflow-friction');
+    expect(parsedTally.searchParams.get('feedback')).toBe('Hard to spot active ports');
+    expect(parsedTally.searchParams.get('wish')).toBe('Pin running projects');
+  });
+
+  it('truncates oversized diagnostics in buildGitHubBugUrl to stay under maxUrlLength', () => {
+    const hugeDiagnostics = `### Environment\n${'x'.repeat(9000)}`;
+    const { url, diagnosticsTruncated } = buildGitHubBugUrl({
+      title: 'Port detection stuck',
+      whatHappened: 'Stayed on Starting',
+      steps: '1. Click Start',
+      appVersion: '2.0.0',
+      platform: 'win32',
+      arch: 'x64',
+      includeDiagnostics: true,
+      diagnosticsMarkdown: hugeDiagnostics,
+      maxUrlLength: 2000,
+    });
+
+    expect(diagnosticsTruncated).toBe(true);
+    expect(url.length).toBeLessThanOrEqual(2000);
+    const parsed = new URL(url);
+    expect(parsed.searchParams.get('title')).toBe('[Bug] Port detection stuck');
+    expect(parsed.searchParams.get('diagnostics')).toContain('truncated to fit URL limit');
+  });
+
+  it('aligns every GitHub query parameter key with field IDs in .github/ISSUE_TEMPLATE/*.yml', () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    const bugYaml = YAML.parse(
+      fs.readFileSync(path.join(repoRoot, '.github', 'ISSUE_TEMPLATE', 'bug_report.yml'), 'utf-8')
+    ) as { body: Array<{ id?: string; attributes?: { options?: string[] } }> };
+    const featureYaml = YAML.parse(
+      fs.readFileSync(
+        path.join(repoRoot, '.github', 'ISSUE_TEMPLATE', 'feature_request.yml'),
+        'utf-8'
+      )
+    ) as { body: Array<{ id?: string; attributes?: { options?: string[] } }> };
+
+    const bugIds = new Set(bugYaml.body.map((item) => item.id).filter(Boolean));
+    const featureIds = new Set(featureYaml.body.map((item) => item.id).filter(Boolean));
+
+    const bugUrl = new URL(
+      buildGitHubBugUrl({
+        title: 'Sample bug',
+        whatHappened: 'Broken',
+        steps: 'Step 1',
+        appVersion: '2.0.0',
+        platform: 'win32',
+        arch: 'x64',
+        includeDiagnostics: true,
+        diagnosticsMarkdown: '### Environment',
+      }).url
+    );
+    for (const key of bugUrl.searchParams.keys()) {
+      if (key === 'template' || key === 'title') continue;
+      expect(bugIds.has(key)).toBe(true);
+    }
+
+    const featureUrl = new URL(
+      buildGitHubFeatureUrl({
+        category: 'workflow-friction',
+        friction: 'Too many clicks',
+        idealFlow: 'One shortcut',
+        appVersion: '2.0.0',
+        platform: 'darwin',
+        arch: 'arm64',
+      })
+    );
+    for (const key of featureUrl.searchParams.keys()) {
+      if (key === 'template' || key === 'title') continue;
+      expect(featureIds.has(key)).toBe(true);
+    }
+  });
+});

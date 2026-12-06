@@ -1,9 +1,10 @@
-import { Moon, Search, Settings, Sun } from 'lucide-react';
+import { Megaphone, Moon, Search, Settings, Sun } from 'lucide-react';
 
 interface TopBarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenCommandPalette: () => void;
+  onOpenFeedback: () => void;
   onOpenSettings: () => void;
 }
 
@@ -11,6 +12,7 @@ export function TopBar({
   theme,
   onToggleTheme,
   onOpenCommandPalette,
+  onOpenFeedback,
   onOpenSettings,
 }: TopBarProps) {
   const nextThemeLabel = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
@@ -109,6 +111,21 @@ export function TopBar({
 
       {/* Right: Single Destination-Action Theme Button + Settings */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenFeedback}
+          title="Send feedback or report a bug"
+          aria-label="Send feedback or report a bug"
+          className="h-9 w-9 rounded-lg border flex items-center justify-center transition-colors cursor-pointer hover:opacity-90"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <Megaphone className="w-4 h-4" />
+        </button>
+
         <button
           type="button"
           onClick={onToggleTheme}

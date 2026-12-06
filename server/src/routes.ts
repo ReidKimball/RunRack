@@ -1,6 +1,18 @@
 import express, { type Request, type Response } from 'express';
-import type { IdePresetId, LauncherSettings, ServerEvent, ServiceDefinition } from '../../shared/types.js';
-import { saveSettings } from './config.js';
+import type {
+  DiagnosticsResponse,
+  IdePresetId,
+  LauncherSettings,
+  RuntimeMode,
+  ServerEvent,
+  ServiceDefinition,
+} from '../../shared/types.js';
+import { getDefaultDataDir, saveSettings } from './config.js';
+import {
+  AppLogger,
+  buildDiagnosticsReport,
+  formatDiagnosticsMarkdown,
+} from './diagnostics.js';
 import { deleteProjectOverride, saveProjectOverride } from './overrides.js';
 import { killPortProcess, scanListeningPorts } from './portScanner.js';
 import type { ProcessManager } from './processManager.js';
@@ -12,6 +24,8 @@ export interface RouteDeps {
   onSettingsUpdated: (next: LauncherSettings) => Promise<void>;
   onRescan: () => Promise<void>;
   dataDir?: string;
+  logger?: AppLogger;
+  runtimeMode?: RuntimeMode;
 }
 
 export function createApiRouter(deps: RouteDeps): express.Router {
@@ -19,6 +33,30 @@ export function createApiRouter(deps: RouteDeps): express.Router {
 
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  router.get('/diagnostics', (_req: Request, res: Response) => {
+    try {
+      const dataDir = deps.dataDir ?? getDefaultDataDir();
+      const logger = deps.logger ?? new AppLogger({ dataDir });
+      const snapshot = deps.processManager.getSnapshot();
+      const report = buildDiagnosticsReport({
+        snapshot,
+        dataDir,
+        runtimeMode: deps.runtimeMode ?? 'node-server',
+        logger,
+      });
+      const payload: DiagnosticsResponse = {
+        report,
+        markdown: formatDiagnosticsMarkdown(report),
+      };
+      res.json(payload);
+    } catch (err) {
+      deps.logger?.error('routes', 'Diagnostics generation failed', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Diagnostics failed',
+      });
+    }
   });
 
   router.get('/projects', (_req: Request, res: Response) => {
@@ -30,6 +68,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       await deps.onRescan();
       res.json(deps.processManager.getSnapshot());
     } catch (err) {
+      deps.logger?.error('routes', 'Rescan failed', err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Rescan failed' });
     }
   });
@@ -150,6 +189,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       openFolder(project.path);
       res.json({ ok: true });
     } catch (err) {
+      deps.logger?.error('routes', `Open folder failed for ${project.id}`, err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Open folder failed' });
     }
   });
@@ -164,6 +204,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       const { label } = openTerminal(project.path);
       res.json({ ok: true, label });
     } catch (err) {
+      deps.logger?.error('routes', `Open terminal failed for ${project.id}`, err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Open terminal failed' });
     }
   });
@@ -178,6 +219,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       const { label } = openInIde(project.path, deps.getSettings());
       res.json({ ok: true, label });
     } catch (err) {
+      deps.logger?.error('routes', `Open IDE failed for ${project.id}`, err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Open IDE failed' });
     }
   };
@@ -191,6 +233,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       const ports = await scanListeningPorts(managed);
       res.json({ ports });
     } catch (err) {
+      deps.logger?.error('routes', 'Port scan failed', err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Port scan failed' });
     }
   });
@@ -201,6 +244,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
       await killPortProcess(pid);
       res.json({ ok: true });
     } catch (err) {
+      deps.logger?.error('routes', `Kill port process ${pid} failed`, err);
       res.status(400).json({ error: err instanceof Error ? err.message : 'Kill process failed' });
     }
   });

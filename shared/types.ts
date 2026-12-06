@@ -118,3 +118,30 @@ export type ServerEvent =
   | { type: 'project-update'; data: ProjectState }
   | { type: 'log'; data: LogEntry }
   | { type: 'logs-cleared'; data: { projectId: string; serviceId?: string } };
+
+export type RuntimeMode = 'electron-packaged' | 'electron-dev' | 'node-server';
+
+export type FeedbackCategory = 'feature-idea' | 'workflow-friction' | 'general';
+
+export interface DiagnosticsReport {
+  appVersion: string;
+  platform: string;
+  arch: string;
+  osRelease: string;
+  nodeVersion: string;
+  runtimeMode: RuntimeMode;
+  idePreset: IdePresetId;
+  detectedIdes: string[];
+  rootFolderCount: number;
+  projectCount: number;
+  runningProjectCount: number;
+  runningServiceCount: number;
+  logFilePath: string;
+  recentErrors: string[];
+  generatedAt: string;
+}
+
+export interface DiagnosticsResponse {
+  report: DiagnosticsReport;
+  markdown: string;
+}

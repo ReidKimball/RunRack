@@ -8,7 +8,10 @@ import type {
   ServiceState,
 } from '../../shared/types.js';
 import { toDisplayPath } from './config.js';
+import type { AppLogger } from './diagnostics.js';
 import { getProjectOverride, type OverridesMap } from './overrides.js';
+
+type DiscoveryLogger = Pick<AppLogger, 'warn' | 'error'>;
 
 interface ManifestService {
   id?: string;
@@ -592,7 +595,8 @@ function discoverSingleProject(
 
 export async function discoverProjects(
   settings: LauncherSettings,
-  overrides: OverridesMap = {}
+  overrides: OverridesMap = {},
+  logger?: DiscoveryLogger
 ): Promise<ProjectState[]> {
   const ignoredLower = new Set(settings.ignoredFolders.map((f) => f.toLowerCase()));
   const selfDir = path.normalize(process.cwd()).toLowerCase();
@@ -601,12 +605,19 @@ export async function discoverProjects(
 
   for (const rootFolder of settings.rootFolders) {
     const normalizedRoot = path.normalize(rootFolder);
-    if (!fs.existsSync(normalizedRoot)) continue;
+    if (!fs.existsSync(normalizedRoot)) {
+      logger?.warn('discovery', `Configured root folder does not exist: ${normalizedRoot}`);
+      continue;
+    }
 
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(normalizedRoot, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      logger?.warn(
+        'discovery',
+        `Unable to read root folder ${normalizedRoot}: ${err instanceof Error ? err.message : String(err)}`
+      );
       continue;
     }
 
@@ -618,9 +629,16 @@ export async function discoverProjects(
       const fullPath = path.join(normalizedRoot, entry.name);
       if (path.normalize(fullPath).toLowerCase() === selfDir) continue;
 
-      const discovered = discoverSingleProject(fullPath, usedIds, overrides);
-      if (discovered) {
-        projects.push(discovered);
+      try {
+        const discovered = discoverSingleProject(fullPath, usedIds, overrides);
+        if (discovered) {
+          projects.push(discovered);
+        }
+      } catch (err) {
+        logger?.warn(
+          'discovery',
+          `Skipped ${entry.name} due to scan error: ${err instanceof Error ? err.message : String(err)}`
+        );
       }
     }
   }

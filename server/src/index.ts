@@ -3,8 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
-import type { LauncherSettings } from '../../shared/types.js';
-import { loadSettings, saveSettings } from './config.js';
+import type { LauncherSettings, RuntimeMode } from '../../shared/types.js';
+import { getDefaultDataDir, loadSettings, saveSettings } from './config.js';
+import { AppLogger, readAppVersion } from './diagnostics.js';
 import { discoverProjects, watchRootFolders } from './discovery.js';
 import { loadOverrides } from './overrides.js';
 import { ProcessManager } from './processManager.js';
@@ -14,6 +15,7 @@ import { hydrateShellPath } from './shellEnv.js';
 export interface AppInstance {
   app: express.Express;
   processManager: ProcessManager;
+  logger: AppLogger;
   getSettings: () => LauncherSettings;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherSettings>;
   rescan: () => Promise<void>;
@@ -40,16 +42,29 @@ export async function createDevLauncherApp(options?: {
   clientDistDir?: string;
   enableWatcher?: boolean;
   enableTelemetryPoll?: boolean;
+  runtimeMode?: RuntimeMode;
   onSettingsChanged?: (settings: LauncherSettings) => void;
 }): Promise<AppInstance> {
   hydrateShellPath();
-  let settings: LauncherSettings = loadSettings(options?.dataDir);
-  const processManager = new ProcessManager(settings, options?.enableTelemetryPoll ?? true);
+  const dataDir = options?.dataDir ?? getDefaultDataDir();
+  const runtimeMode: RuntimeMode = options?.runtimeMode ?? 'node-server';
+  const logger = new AppLogger({ dataDir });
+  logger.info(
+    'startup',
+    `Starting Dev Launcher v${readAppVersion()} (${process.platform}/${process.arch}, runtime=${runtimeMode})`
+  );
+
+  let settings: LauncherSettings = loadSettings(dataDir);
+  const processManager = new ProcessManager(
+    settings,
+    options?.enableTelemetryPoll ?? true,
+    logger
+  );
   let stopWatch: () => void = () => {};
 
   const rescan = async () => {
-    const overrides = loadOverrides(options?.dataDir);
-    const discovered = await discoverProjects(settings, overrides);
+    const overrides = loadOverrides(dataDir);
+    const discovered = await discoverProjects(settings, overrides, logger);
     processManager.syncDiscoveredProjects(discovered);
   };
 
@@ -76,7 +91,7 @@ export async function createDevLauncherApp(options?: {
 
   const updateSettings = async (partial: Partial<LauncherSettings>): Promise<LauncherSettings> => {
     const merged: LauncherSettings = { ...settings, ...partial };
-    const saved = saveSettings(merged, options?.dataDir);
+    const saved = saveSettings(merged, dataDir);
     const foldersChanged =
       JSON.stringify(saved.rootFolders) !== JSON.stringify(settings.rootFolders) ||
       JSON.stringify(saved.ignoredFolders) !== JSON.stringify(settings.ignoredFolders);
@@ -96,7 +111,9 @@ export async function createDevLauncherApp(options?: {
     createApiRouter({
       processManager,
       getSettings: () => settings,
-      dataDir: options?.dataDir,
+      dataDir,
+      logger,
+      runtimeMode,
       onSettingsUpdated: async (next) => {
         await applySettingsUpdate(next, true);
       },
@@ -115,6 +132,7 @@ export async function createDevLauncherApp(options?: {
   return {
     app,
     processManager,
+    logger,
     getSettings: () => settings,
     updateSettings,
     rescan,

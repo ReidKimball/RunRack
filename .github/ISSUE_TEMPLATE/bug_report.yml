@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report something broken, unexpected, or failing on your OS
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking a moment to report a bug! Tip: inside the app, click the **Megaphone** icon in the top bar -> **Report a Bug** -> **Copy Diagnostics** to grab a privacy-scrubbed summary in one click.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect to happen, and what happened instead?
+      placeholder: e.g. Clicked Start on my FastAPI repo, and the card stayed on Starting even after Uvicorn bound to port 8000.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Walk through the steps or project stack needed to trigger this issue.
+      placeholder: |
+        1. Open a project with ...
+        2. Click ...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App Version & Architecture
+      placeholder: e.g. 2.0.0 (x64)
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Scrubbed Diagnostics
+      description: Paste output from Copy Diagnostics (home folder paths are replaced with ~ and secrets are redacted automatically).
+      placeholder: Paste scrubbed diagnostics here...
+    validations:
+      required: false

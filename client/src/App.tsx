@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types';
 import { api, subscribeToEvents } from './api';
 import { CommandPalette } from './components/CommandPalette';
+import { FeedbackModal, type FeedbackTab } from './components/FeedbackModal';
 import { ProjectStage } from './components/ProjectStage';
 import { ServiceEditorModal } from './components/ServiceEditorModal';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
@@ -39,6 +40,8 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackTab, setFeedbackTab] = useState<FeedbackTab>('feedback');
   const [editingProject, setEditingProject] = useState<ProjectState | null>(null);
   const [connected, setConnected] = useState(true);
   const [toast, setToast] = useState<{ message: string; kind: 'error' | 'info' } | null>(null);
@@ -305,6 +308,10 @@ export function App() {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenCommandPalette={() => setPaletteOpen(true)}
+        onOpenFeedback={() => {
+          setFeedbackTab('feedback');
+          setFeedbackOpen(true);
+        }}
         onOpenSettings={() => {
           setSettingsTab('general');
           setSettingsOpen(true);
@@ -385,6 +392,17 @@ export function App() {
           setSettingsTab('ports');
           setSettingsOpen(true);
         }}
+        onOpenFeedback={(tab) => {
+          setFeedbackTab(tab);
+          setFeedbackOpen(true);
+        }}
+      />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        initialTab={feedbackTab}
+        onClose={() => setFeedbackOpen(false)}
+        onNotify={showToast}
       />
 
       <SettingsModal

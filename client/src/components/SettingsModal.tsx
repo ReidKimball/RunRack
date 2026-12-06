@@ -156,6 +156,8 @@ export function SettingsModal({
   };
 
   const selectedIdeMeta = availableIdes.find((i) => i.id === idePreset);
+  const isMac =
+    typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
 
   return (
     <div
@@ -303,7 +305,9 @@ export function SettingsModal({
                     type="text"
                     value={customIdeCommand}
                     onChange={(e) => setCustomIdeCommand(e.target.value)}
-                    placeholder="Executable path or CLI (e.g. C:\...\zed.exe)"
+                    placeholder={
+                    isMac ? '/Applications/Zed.app or zed' : 'Executable path or CLI (e.g. C:\\...\\zed.exe)'
+                  }
                     className="sm:col-span-2 h-9 px-3 rounded-lg border text-xs font-mono outline-none"
                     style={{
                       backgroundColor: 'var(--bg-input)',
@@ -399,7 +403,7 @@ export function SettingsModal({
                       handleAddFolder();
                     }
                   }}
-                  placeholder="C:\Users\Reid\Documents\OtherProjects"
+                  placeholder={isMac ? '/Users/you/Projects' : 'C:\\Users\\Reid\\Documents\\OtherProjects'}
                   className="flex-1 h-9 px-3 rounded-lg border text-xs font-mono outline-none"
                   style={{
                     backgroundColor: 'var(--bg-input)',

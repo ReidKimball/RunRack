@@ -43,6 +43,48 @@ function applyLoginItem(enabled: boolean): void {
   }
 }
 
+function installMacAppMenu(): void {
+  if (process.platform !== 'darwin') return;
+  const menu = Menu.buildFromTemplate([
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        {
+          label: 'Quit Dev Launcher',
+          accelerator: 'Command+Q',
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [{ role: 'minimize' }, { role: 'close' }],
+    },
+  ]);
+  Menu.setApplicationMenu(menu);
+}
+
 function updateTrayMenu(): void {
   if (!tray || !appInstance) return;
   const snap = appInstance.processManager.getSnapshot();
@@ -99,6 +141,9 @@ function updateTrayMenu(): void {
 }
 
 function showMainWindow(): void {
+  if (process.platform === 'darwin') {
+    app.dock?.show();
+  }
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow();
     return;
@@ -118,7 +163,7 @@ function createMainWindow(): void {
     title: 'Dev Launcher',
     backgroundColor: '#0B0E13',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    autoHideMenuBar: true,
+    autoHideMenuBar: process.platform !== 'darwin',
     show: false,
     webPreferences: {
       contextIsolation: true,
@@ -126,7 +171,9 @@ function createMainWindow(): void {
     },
   });
 
-  mainWindow.removeMenu();
+  if (process.platform !== 'darwin') {
+    mainWindow.removeMenu();
+  }
 
   // Open localhost project links & external URLs in the OS default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -152,19 +199,22 @@ function createMainWindow(): void {
 
 function createSystemTray(): void {
   const trayIconPath = resolveAssetPath('build', 'tray-icon.png');
+  const traySize = process.platform === 'darwin' ? 18 : 16;
   const icon = fs.existsSync(trayIconPath)
-    ? nativeImage.createFromPath(trayIconPath).resize({ width: 16, height: 16 })
+    ? nativeImage.createFromPath(trayIconPath).resize({ width: traySize, height: traySize })
     : nativeImage.createEmpty();
 
   tray = new Tray(icon);
   tray.setToolTip('Dev Launcher');
-  tray.on('click', () => {
-    if (mainWindow?.isVisible()) {
-      mainWindow.focus();
-    } else {
-      showMainWindow();
-    }
-  });
+  if (process.platform !== 'darwin') {
+    tray.on('click', () => {
+      if (mainWindow?.isVisible()) {
+        mainWindow.focus();
+      } else {
+        showMainWindow();
+      }
+    });
+  }
   tray.on('double-click', () => showMainWindow());
   updateTrayMenu();
 }
@@ -219,6 +269,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    installMacAppMenu();
     boundPort = await startBackendServer();
     const settings = appInstance?.getSettings();
     if (settings) {

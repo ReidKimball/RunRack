@@ -13,6 +13,22 @@ export interface LogEntry {
   message: string;
 }
 
+export interface PortConflict {
+  port: number;
+  pid?: number;
+  processName?: string;
+}
+
+export interface ListeningPort {
+  port: number;
+  pid: number;
+  processName: string;
+  commandLine?: string;
+  managedByLauncher: boolean;
+  projectName?: string;
+  serviceName?: string;
+}
+
 export interface ServiceDefinition {
   id: string;
   name: string; // e.g., "web", "api", "client", "server", "vite"
@@ -32,6 +48,7 @@ export interface ServiceState extends ServiceDefinition {
   detectedUrl?: string;
   lastExitCode?: number | null;
   lastError?: string;
+  portConflict?: PortConflict;
 }
 
 export interface ProjectState {
@@ -43,7 +60,8 @@ export interface ProjectState {
   services: ServiceState[];
   runningCount: number;
   totalCount: number;
-  source: 'auto' | 'mprocs' | 'manifest';
+  source: 'auto' | 'mprocs' | 'manifest' | 'override';
+  hasCustomOverrides?: boolean;
 }
 
 export type IdePresetId =
@@ -71,6 +89,7 @@ export interface LauncherSettings {
   idePreset: IdePresetId;
   customIdeName?: string;
   customIdeCommand?: string;
+  launchAtLogin?: boolean;
 }
 
 export interface SnapshotPayload {

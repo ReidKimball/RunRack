@@ -8,6 +8,7 @@ import type {
   ServiceState,
 } from '../../shared/types.js';
 import { toDisplayPath } from './config.js';
+import { getProjectOverride, type OverridesMap } from './overrides.js';
 
 interface ManifestService {
   id?: string;
@@ -400,7 +401,11 @@ function toInitialServiceState(def: ServiceDefinition): ServiceState {
   };
 }
 
-function discoverSingleProject(projectDir: string, usedIds: Set<string>): ProjectState | null {
+function discoverSingleProject(
+  projectDir: string,
+  usedIds: Set<string>,
+  overrides: OverridesMap
+): ProjectState | null {
   const folderName = path.basename(projectDir);
 
   const allocateId = (base: string): string => {
@@ -412,6 +417,30 @@ function discoverSingleProject(projectDir: string, usedIds: Set<string>): Projec
     usedIds.add(candidate);
     return candidate;
   };
+
+  // 0. User-configured in-app service overrides (.dev-launcher-data/overrides.json)
+  const override = getProjectOverride(projectDir, overrides);
+  if (override && Array.isArray(override.services) && override.services.length > 0) {
+    const badges = Array.from(
+      new Set(
+        override.services
+          .map((s) => s.framework?.trim())
+          .filter((b): b is string => Boolean(b))
+      )
+    ).slice(0, 3);
+    return {
+      id: allocateId(folderName),
+      name: folderName,
+      path: projectDir,
+      displayPath: toDisplayPath(projectDir),
+      stackBadges: badges,
+      services: override.services.map(toInitialServiceState),
+      runningCount: 0,
+      totalCount: override.services.length,
+      source: 'override',
+      hasCustomOverrides: true,
+    };
+  }
 
   // 1. Explicit dev-launcher.json manifest
   const manifest = readJsonSafe<DevLauncherManifest>(path.join(projectDir, 'dev-launcher.json'));
@@ -542,7 +571,10 @@ function discoverSingleProject(projectDir: string, usedIds: Set<string>): Projec
   };
 }
 
-export async function discoverProjects(settings: LauncherSettings): Promise<ProjectState[]> {
+export async function discoverProjects(
+  settings: LauncherSettings,
+  overrides: OverridesMap = {}
+): Promise<ProjectState[]> {
   const ignoredLower = new Set(settings.ignoredFolders.map((f) => f.toLowerCase()));
   const selfDir = path.normalize(process.cwd()).toLowerCase();
   const usedIds = new Set<string>();
@@ -567,7 +599,7 @@ export async function discoverProjects(settings: LauncherSettings): Promise<Proj
       const fullPath = path.join(normalizedRoot, entry.name);
       if (path.normalize(fullPath).toLowerCase() === selfDir) continue;
 
-      const discovered = discoverSingleProject(fullPath, usedIds);
+      const discovered = discoverSingleProject(fullPath, usedIds, overrides);
       if (discovered) {
         projects.push(discovered);
       }

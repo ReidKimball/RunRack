@@ -6,18 +6,21 @@ import express from 'express';
 import type { LauncherSettings } from '../../shared/types.js';
 import { loadSettings } from './config.js';
 import { discoverProjects, watchRootFolders } from './discovery.js';
+import { loadOverrides } from './overrides.js';
 import { ProcessManager } from './processManager.js';
 import { createApiRouter } from './routes.js';
 
 export interface AppInstance {
   app: express.Express;
   processManager: ProcessManager;
+  getSettings: () => LauncherSettings;
   rescan: () => Promise<void>;
   close: () => Promise<void>;
 }
 
-function resolveClientDistDir(): string {
+function resolveClientDistDir(explicitDir?: string): string {
   const candidates = [
+    ...(explicitDir ? [explicitDir] : []),
     path.resolve(process.cwd(), 'client', 'dist'),
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'client', 'dist'),
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'dist'),
@@ -32,15 +35,18 @@ function resolveClientDistDir(): string {
 
 export async function createDevLauncherApp(options?: {
   dataDir?: string;
+  clientDistDir?: string;
   enableWatcher?: boolean;
   enableTelemetryPoll?: boolean;
+  onSettingsChanged?: (settings: LauncherSettings) => void;
 }): Promise<AppInstance> {
   let settings: LauncherSettings = loadSettings(options?.dataDir);
   const processManager = new ProcessManager(settings, options?.enableTelemetryPoll ?? true);
   let stopWatch: () => void = () => {};
 
   const rescan = async () => {
-    const discovered = await discoverProjects(settings);
+    const overrides = loadOverrides(options?.dataDir);
+    const discovered = await discoverProjects(settings, overrides);
     processManager.syncDiscoveredProjects(discovered);
   };
 
@@ -69,6 +75,7 @@ export async function createDevLauncherApp(options?: {
       onSettingsUpdated: async (next) => {
         settings = next;
         processManager.updateSettings(settings);
+        options?.onSettingsChanged?.(settings);
         resetWatcher();
         await rescan();
       },
@@ -76,7 +83,7 @@ export async function createDevLauncherApp(options?: {
     })
   );
 
-  const clientDist = resolveClientDistDir();
+  const clientDist = resolveClientDistDir(options?.clientDistDir);
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get(/^\/(?!api(?:\/|$)).*/, (_req, res) => {
@@ -87,6 +94,7 @@ export async function createDevLauncherApp(options?: {
   return {
     app,
     processManager,
+    getSettings: () => settings,
     rescan,
     close: async () => {
       stopWatch();

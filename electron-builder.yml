@@ -1,0 +1,37 @@
+appId: com.reidkimball.devlauncher
+productName: Dev Launcher
+directories:
+  output: release
+  buildResources: build
+files:
+  - electron/dist/**/*
+  - client/dist/**/*
+  - build/icon.png
+  - build/tray-icon.png
+  - build/icon.ico
+  - package.json
+asarUnpack:
+  - build/**/*
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Dev Launcher
+mac:
+  icon: build/icon.png
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+linux:
+  icon: build/icon.png
+  category: Development
+  target:
+    - AppImage
+    - deb

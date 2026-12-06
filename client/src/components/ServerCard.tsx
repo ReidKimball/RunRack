@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, RotateCw } from 'lucide-react';
 import type { ServiceState } from '../../../shared/types';
 
 interface ServerCardProps {
@@ -7,6 +7,7 @@ interface ServerCardProps {
   busy: boolean;
   onToggle: (service: ServiceState) => void;
   onRestart: (service: ServiceState) => void;
+  onKillConflictAndRetry: (service: ServiceState) => void;
 }
 
 function formatUptime(totalSeconds?: number): string {
@@ -19,7 +20,13 @@ function formatUptime(totalSeconds?: number): string {
   return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
 }
 
-export function ServerCard({ service, busy, onToggle, onRestart }: ServerCardProps) {
+export function ServerCard({
+  service,
+  busy,
+  onToggle,
+  onRestart,
+  onKillConflictAndRetry,
+}: ServerCardProps) {
   const isRunning = service.status === 'running';
   const isStarting = service.status === 'starting';
   const isStopping = service.status === 'stopping';
@@ -179,7 +186,42 @@ export function ServerCard({ service, busy, onToggle, onRestart }: ServerCardPro
           </div>
         </div>
 
-        {isError && service.lastError && (
+        {service.portConflict && !isActive && (
+          <div
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs"
+            style={{
+              backgroundColor: 'rgba(245, 158, 11, 0.1)',
+              borderColor: 'rgba(245, 158, 11, 0.35)',
+              color: 'var(--accent-amber)',
+            }}
+          >
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate font-mono">
+                Port :{service.portConflict.port} in use
+                {service.portConflict.processName ? ` by ${service.portConflict.processName}` : ''}
+                {service.portConflict.pid ? ` (${service.portConflict.pid})` : ''}
+              </span>
+            </span>
+            {service.portConflict.pid && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onKillConflictAndRetry(service)}
+                className="px-2 py-0.5 rounded font-medium shrink-0 border cursor-pointer disabled:opacity-50"
+                style={{
+                  backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                  borderColor: 'rgba(245, 158, 11, 0.45)',
+                  color: 'var(--accent-amber)',
+                }}
+              >
+                Kill &amp; Retry
+              </button>
+            )}
+          </div>
+        )}
+
+        {isError && service.lastError && !service.portConflict && (
           <div
             className="text-xs font-mono px-2.5 py-1.5 rounded-md truncate border"
             style={{

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Search, Square } from 'lucide-react';
+import { Play, Radio, Search, Square } from 'lucide-react';
 import type { ProjectState } from '../../../shared/types';
 
 interface CommandPaletteProps {
@@ -9,6 +9,7 @@ interface CommandPaletteProps {
   onSelectProject: (id: string) => void;
   onStartProject: (id: string) => void;
   onStopProject: (id: string) => void;
+  onOpenActivePorts: () => void;
 }
 
 export function CommandPalette({
@@ -18,6 +19,7 @@ export function CommandPalette({
   onSelectProject,
   onStartProject,
   onStopProject,
+  onOpenActivePorts,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -47,6 +49,11 @@ export function CommandPalette({
     );
   }, [projects, query]);
 
+  const showPortsAction = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q.length > 0 && ('ports'.includes(q) || 'kill'.includes(q) || 'rogue'.includes(q) || q.includes('port'));
+  }, [query]);
+
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
@@ -63,14 +70,21 @@ export function CommandPalette({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((i) => Math.max(0, i - 1));
-    } else if (e.key === 'Enter' && filtered[activeIndex]) {
+    } else if (e.key === 'Enter') {
       e.preventDefault();
-      const target = filtered[activeIndex];
-      onSelectProject(target.id);
-      if (e.shiftKey && target.runningCount === 0) {
-        onStartProject(target.id);
+      if (filtered.length === 0 && showPortsAction) {
+        onClose();
+        onOpenActivePorts();
+        return;
       }
-      onClose();
+      if (filtered[activeIndex]) {
+        const target = filtered[activeIndex];
+        onSelectProject(target.id);
+        if (e.shiftKey && target.runningCount === 0) {
+          onStartProject(target.id);
+        }
+        onClose();
+      }
     }
   };
 
@@ -117,7 +131,27 @@ export function CommandPalette({
         </div>
 
         <div className="max-h-80 overflow-y-auto p-2 space-y-0.5">
-          {filtered.length === 0 ? (
+          {showPortsAction && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenActivePorts();
+              }}
+              className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors text-left"
+              style={{
+                backgroundColor: 'var(--accent-cyan-soft)',
+                color: 'var(--accent-cyan)',
+              }}
+            >
+              <span className="flex items-center gap-2.5 text-sm font-medium">
+                <Radio className="w-4 h-4 shrink-0" />
+                <span>Inspect Active Ports &amp; Kill Rogue Processes</span>
+              </span>
+              <span className="text-[11px] font-mono">Open</span>
+            </button>
+          )}
+          {filtered.length === 0 && !showPortsAction ? (
             <div className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
               No matching projects
             </div>
@@ -209,7 +243,7 @@ export function CommandPalette({
             color: 'var(--text-muted)',
           }}
         >
-          <span>Enter to open · Shift+Enter to start</span>
+          <span>Enter to open · Shift+Enter to start · Type &ldquo;ports&rdquo; to kill rogue ports</span>
           <span>
             {filtered.length} {filtered.length === 1 ? 'project' : 'projects'}
           </span>

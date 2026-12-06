@@ -2,6 +2,8 @@ node_modules/
 dist/
 client/dist/
 server/dist/
+electron/dist/
+release/
 .dev-launcher-data/
 *.log
 .DS_Store

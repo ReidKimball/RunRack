@@ -10,6 +10,11 @@ import type {
   SnapshotPayload,
 } from '../../shared/types.js';
 import { getAvailableIdes } from './systemActions.js';
+import {
+  extractConflictPortFromLine,
+  findProcessOnPort,
+  type ManagedProcessInfo,
+} from './portScanner.js';
 
 const MAX_LOGS_PER_SERVICE = 500;
 const ANSI_REGEX = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -297,6 +302,22 @@ export class ProcessManager extends EventEmitter {
     return this.projects.get(projectId);
   }
 
+  public getManagedRootPids(): Map<number, ManagedProcessInfo> {
+    const map = new Map<number, ManagedProcessInfo>();
+    for (const handle of this.handles.values()) {
+      const project = this.projects.get(handle.projectId);
+      const service = project?.services.find((s) => s.id === handle.serviceId);
+      if (project && service) {
+        map.set(handle.pid, {
+          projectId: project.id,
+          projectName: project.name,
+          serviceName: service.name,
+        });
+      }
+    }
+    return map;
+  }
+
   public getSnapshot(): SnapshotPayload {
     const now = Date.now();
     const list = Array.from(this.projects.values()).map((p) => {
@@ -388,6 +409,7 @@ export class ProcessManager extends EventEmitter {
     service.detectedUrl = undefined;
     service.lastError = undefined;
     service.lastExitCode = undefined;
+    service.portConflict = undefined;
     this.recomputeProjectCounts(project);
     this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
 
@@ -499,6 +521,18 @@ export class ProcessManager extends EventEmitter {
     this.pushLog(project.id, service.id, service.name, stream, rawLine);
 
     if (handle.stoppingIntentional) return;
+
+    const conflictPort = extractConflictPortFromLine(clean);
+    if (conflictPort !== null) {
+      service.portConflict = { port: conflictPort };
+      this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      void findProcessOnPort(conflictPort).then((info) => {
+        if (info && service.portConflict?.port === conflictPort) {
+          service.portConflict = info;
+          this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+        }
+      });
+    }
 
     const detected = detectUrlFromLine(clean);
     let changed = false;

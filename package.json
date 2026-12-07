@@ -2,6 +2,7 @@
   "name": "dev-launcher",
   "version": "2.0.0",
   "author": "Reid Kimball",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "electron/dist/electron/main.js",

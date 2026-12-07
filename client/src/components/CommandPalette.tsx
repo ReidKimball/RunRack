@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Radio, Search, Square } from 'lucide-react';
+import { Bug, Megaphone, Play, Radio, Search, Square } from 'lucide-react';
 import type { ProjectState } from '../../../shared/types';
 
 interface CommandPaletteProps {
@@ -10,6 +10,7 @@ interface CommandPaletteProps {
   onStartProject: (id: string) => void;
   onStopProject: (id: string) => void;
   onOpenActivePorts: () => void;
+  onOpenFeedback: (tab: 'feedback' | 'bug') => void;
 }
 
 export function CommandPalette({
@@ -20,6 +21,7 @@ export function CommandPalette({
   onStartProject,
   onStopProject,
   onOpenActivePorts,
+  onOpenFeedback,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -54,11 +56,92 @@ export function CommandPalette({
     return q.length > 0 && ('ports'.includes(q) || 'kill'.includes(q) || 'rogue'.includes(q) || q.includes('port'));
   }, [query]);
 
+  const showFeedbackAction = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (
+      q.length >= 2 &&
+      ('feedback'.includes(q) ||
+        'feature'.includes(q) ||
+        'idea'.includes(q) ||
+        'wish'.includes(q) ||
+        q.includes('feedback') ||
+        q.includes('feature') ||
+        q.includes('idea') ||
+        q.includes('wish'))
+    );
+  }, [query]);
+
+  const showBugAction = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (
+      q.length >= 2 &&
+      ('feedback'.includes(q) ||
+        'bug'.includes(q) ||
+        'issue'.includes(q) ||
+        'report'.includes(q) ||
+        'diagnostics'.includes(q) ||
+        q.includes('feedback') ||
+        q.includes('bug') ||
+        q.includes('issue') ||
+        q.includes('report') ||
+        q.includes('diagnostics'))
+    );
+  }, [query]);
+
+  const quickActions = useMemo(() => {
+    const actions: Array<{
+      id: 'ports' | 'feedback' | 'bug';
+      label: string;
+      onSelect: () => void;
+    }> = [];
+    if (showPortsAction) {
+      actions.push({
+        id: 'ports',
+        label: 'Inspect Active Ports & Kill Rogue Processes',
+        onSelect: () => {
+          onClose();
+          onOpenActivePorts();
+        },
+      });
+    }
+    if (showFeedbackAction) {
+      actions.push({
+        id: 'feedback',
+        label: 'Share Feedback / Feature Idea',
+        onSelect: () => {
+          onClose();
+          onOpenFeedback('feedback');
+        },
+      });
+    }
+    if (showBugAction) {
+      actions.push({
+        id: 'bug',
+        label: 'Report a Bug / Copy Diagnostics',
+        onSelect: () => {
+          onClose();
+          onOpenFeedback('bug');
+        },
+      });
+    }
+    return actions;
+  }, [
+    showPortsAction,
+    showFeedbackAction,
+    showBugAction,
+    onClose,
+    onOpenActivePorts,
+    onOpenFeedback,
+  ]);
+
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
 
   if (!open) return null;
+
+  const maxIndex =
+    filtered.length > 0 ? filtered.length - 1 : Math.max(0, quickActions.length - 1);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -66,15 +149,15 @@ export function CommandPalette({
       onClose();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(filtered.length - 1, i + 1));
+      setActiveIndex((i) => Math.min(maxIndex, i + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((i) => Math.max(0, i - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (filtered.length === 0 && showPortsAction) {
-        onClose();
-        onOpenActivePorts();
+      if (filtered.length === 0 && quickActions.length > 0) {
+        const targetAction = quickActions[activeIndex] ?? quickActions[0];
+        targetAction.onSelect();
         return;
       }
       if (filtered[activeIndex]) {
@@ -131,27 +214,38 @@ export function CommandPalette({
         </div>
 
         <div className="max-h-80 overflow-y-auto p-2 space-y-0.5">
-          {showPortsAction && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenActivePorts();
-              }}
-              className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors text-left"
-              style={{
-                backgroundColor: 'var(--accent-cyan-soft)',
-                color: 'var(--accent-cyan)',
-              }}
-            >
-              <span className="flex items-center gap-2.5 text-sm font-medium">
-                <Radio className="w-4 h-4 shrink-0" />
-                <span>Inspect Active Ports &amp; Kill Rogue Processes</span>
-              </span>
-              <span className="text-[11px] font-mono">Open</span>
-            </button>
-          )}
-          {filtered.length === 0 && !showPortsAction ? (
+          {quickActions.map((action, idx) => {
+            const highlighted = filtered.length === 0 && idx === activeIndex;
+            return (
+              <button
+                key={action.id}
+                type="button"
+                onMouseEnter={() => {
+                  if (filtered.length === 0) setActiveIndex(idx);
+                }}
+                onClick={action.onSelect}
+                className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors text-left border"
+                style={{
+                  backgroundColor: 'var(--accent-cyan-soft)',
+                  borderColor: highlighted ? 'var(--accent-cyan-border)' : 'transparent',
+                  color: 'var(--accent-cyan)',
+                }}
+              >
+                <span className="flex items-center gap-2.5 text-sm font-medium">
+                  {action.id === 'ports' ? (
+                    <Radio className="w-4 h-4 shrink-0" />
+                  ) : action.id === 'feedback' ? (
+                    <Megaphone className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Bug className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{action.label}</span>
+                </span>
+                <span className="text-[11px] font-mono">Open</span>
+              </button>
+            );
+          })}
+          {filtered.length === 0 && quickActions.length === 0 ? (
             <div className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
               No matching projects
             </div>

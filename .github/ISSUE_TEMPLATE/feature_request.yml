@@ -1,0 +1,47 @@
+name: Feature or Workflow Idea
+description: Share workflow friction or an idea that would make managing local dev servers easier
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape what gets built next! The most helpful ideas describe the **real workflow friction** you ran into rather than only prescribing a new button.
+
+  - type: textarea
+    id: friction
+    attributes:
+      label: What workflow friction are you hitting?
+      description: Describe the real moment, annoyance, or problem slowing down your local dev workflow.
+      placeholder: e.g. When I run 4 microservices at once, it's hard to tell at a glance which port belongs to which frontend...
+    validations:
+      required: true
+
+  - type: textarea
+    id: ideal-flow
+    attributes:
+      label: What would an ideal flow feel like? (Optional)
+      description: If Dev Launcher solved this cleanly without cluttering the UI, what would happen?
+      placeholder: e.g. Group active ports at the top or let me pin favorite projects...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: App Version
+      placeholder: e.g. 2.0.0 (x64)
+    validations:
+      required: false

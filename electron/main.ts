@@ -228,6 +228,7 @@ async function startBackendServer(): Promise<number> {
 
   appInstance = await createDevLauncherApp({
     dataDir,
+    runtimeMode: app.isPackaged ? 'electron-packaged' : 'electron-dev',
     clientDistDir: fs.existsSync(path.join(clientDistDir, 'index.html'))
       ? clientDistDir
       : undefined,

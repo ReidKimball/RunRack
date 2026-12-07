@@ -1,4 +1,5 @@
 import type {
+  DiagnosticsResponse,
   LauncherSettings,
   ListeningPort,
   LogEntry,
@@ -100,6 +101,8 @@ export const api = {
     apiJson<{ ok: boolean }>(`/api/ports/${encodeURIComponent(String(pid))}/kill`, {
       method: 'POST',
     }),
+
+  getDiagnostics: () => apiJson<DiagnosticsResponse>('/api/diagnostics'),
 
   saveProjectServices: (projectId: string, services: Array<Partial<ServiceDefinition>>) =>
     apiJson<SnapshotPayload>(`/api/projects/${encodeURIComponent(projectId)}/services`, {

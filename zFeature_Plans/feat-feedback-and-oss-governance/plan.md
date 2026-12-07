@@ -99,10 +99,8 @@ npm run dev
 
 ## Handoff
 
-- **Status:** **`In Review`** (ready for Reid's PR review and manual testing)
-- **Branch:** `feat-feedback-and-oss-governance` (pushed to `origin`)
-- **Pull Request:** [#7](https://github.com/ReidKimball/Dev-Launcher/pull/7)
+- **Status:** **`Done`**
+- **Pull Request:** [#7](https://github.com/ReidKimball/Dev-Launcher/pull/7) (merged to `main` at `0849b52`; remote & local branch `feat-feedback-and-oss-governance` deleted)
 - **Linear Issues:**
-  - [REI-844](https://linear.app/reid-kimball/issue/REI-844/add-mit-trademarkmd-licensing-issues-only-contributing-policy-and) — verified **`In Review`**
-  - [REI-845](https://linear.app/reid-kimball/issue/REI-845/add-topbar-feedback-and-bug-report-modal-rotating-local-applog-and) — verified **`In Review`**
-- **Remaining:** Manual click-through in Reid's desktop/browser session; paste live Tally URL into `TALLY_FEEDBACK_URL` in `shared/feedbackLinks.ts` whenever Reid sets up his Tally form.
+  - [REI-844](https://linear.app/reid-kimball/issue/REI-844/add-mit-trademarkmd-licensing-issues-only-contributing-policy-and) — verified **`Done`**
+  - [REI-845](https://linear.app/reid-kimball/issue/REI-845/add-topbar-feedback-and-bug-report-modal-rotating-local-applog-and) — verified **`Done`**

@@ -67,7 +67,6 @@ npm run dev
 
 ## Handoff
 
-- **Status:** **`In Review`** (ready for Reid's PR review and manual testing)
-- **Branch:** `feat-rebrand-to-runrack` (pushed to `origin`)
-- **Pull Request:** [#10](https://github.com/ReidKimball/Dev-Launcher/pull/10)
-- **Linear Issue:** [REI-846](https://linear.app/reid-kimball/issue/REI-846/rebrand-dev-launcher-to-runrack-across-app-packaging-docs-and-tests) — verified **`In Review`**
+- **Status:** **`Done`**
+- **Pull Request:** [#10](https://github.com/ReidKimball/Dev-Launcher/pull/10) (merged to `main` at `13a20fc`; remote & local branch `feat-rebrand-to-runrack` deleted)
+- **Linear Issue:** [REI-846](https://linear.app/reid-kimball/issue/REI-846/rebrand-dev-launcher-to-runrack-across-app-packaging-docs-and-tests) — verified **`Done`**

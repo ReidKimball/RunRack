@@ -67,4 +67,7 @@ npm run dev
 
 ## Handoff
 
-*(Pending PR creation and Linear transition to `In Review`.)*
+- **Status:** **`In Review`** (ready for Reid's PR review and manual testing)
+- **Branch:** `feat-rebrand-to-runrack` (pushed to `origin`)
+- **Pull Request:** [#10](https://github.com/ReidKimball/Dev-Launcher/pull/10)
+- **Linear Issue:** [REI-846](https://linear.app/reid-kimball/issue/REI-846/rebrand-dev-launcher-to-runrack-across-app-packaging-docs-and-tests) — verified **`In Review`**

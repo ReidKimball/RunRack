@@ -6,7 +6,7 @@
   "private": true,
   "type": "module",
   "main": "electron/dist/electron/main.js",
-  "description": "Local desktop workbench for auto-discovering and managing multi-server dev environments",
+  "description": "One clean rack for running local dev projects (Windows, macOS, & Linux).",
   "scripts": {
     "dev": "concurrently -k -n server,client -c cyan,green \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch server/src/index.ts",

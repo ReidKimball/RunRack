@@ -1,7 +1,7 @@
 {
   "name": "RunRack",
   "short_name": "RunRack",
-  "description": "Local multi-server development launcher and live log workbench",
+  "description": "One clean rack for running local dev projects.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0B0E13",

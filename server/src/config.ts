@@ -43,6 +43,8 @@ export function resolveDefaultRootFolder(): string {
 export const DEFAULT_ROOT_FOLDER = resolveDefaultRootFolder();
 
 export const DEFAULT_IGNORED_FOLDERS = [
+  'runrack',
+  'run-rack',
   'dev launcher',
   '_backups',
   '.venv',
@@ -86,8 +88,38 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   launchAtLogin: false,
 };
 
-export function getDefaultDataDir(): string {
-  return path.resolve(process.cwd(), '.dev-launcher-data');
+export function getDefaultDataDir(baseDir = process.cwd()): string {
+  const preferred = path.resolve(baseDir, '.runrack-data');
+  if (fs.existsSync(preferred)) {
+    return preferred;
+  }
+  const legacy = path.resolve(baseDir, '.dev-launcher-data');
+  if (fs.existsSync(legacy)) {
+    return legacy;
+  }
+  return preferred;
+}
+
+/**
+ * Copies config.json and overrides.json from a legacy packaged appData folder
+ * (e.g. %APPDATA%/Dev Launcher) into the new RunRack userData folder on first run.
+ */
+export function migrateLegacyDataFiles(legacyDir: string, targetDir: string): void {
+  const files = ['config.json', 'overrides.json'];
+  try {
+    const hasAnyLegacy = files.some((file) => fs.existsSync(path.join(legacyDir, file)));
+    if (!hasAnyLegacy) return;
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const file of files) {
+      const src = path.join(legacyDir, file);
+      const dest = path.join(targetDir, file);
+      if (fs.existsSync(src) && !fs.existsSync(dest)) {
+        fs.copyFileSync(src, dest);
+      }
+    }
+  } catch {
+    // Never block startup on optional legacy data migration
+  }
 }
 
 export function loadSettings(dataDir = getDefaultDataDir()): LauncherSettings {

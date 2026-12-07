@@ -191,7 +191,7 @@ function detectPythonInstallSpec(
 
 /**
  * Pure, cross-platform detector that identifies missing project dependencies from
- * failed service logs + manifest/lockfiles so Dev Launcher can offer 1-click Install & Retry.
+ * failed service logs + manifest/lockfiles so RunRack can offer 1-click Install & Retry.
  */
 export function detectMissingDependency(
   ctx: DependencyDetectionContext

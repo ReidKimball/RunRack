@@ -218,7 +218,7 @@ export function extractMacAppIconPng(appBundlePath: string): Promise<Buffer | nu
   return new Promise((resolve) => {
     const tmpOut = path.join(
       os.tmpdir(),
-      `dev-launcher-icon-${Date.now()}-${Math.random().toString(36).slice(2)}.png`
+      `runrack-icon-${Date.now()}-${Math.random().toString(36).slice(2)}.png`
     );
     execFile(
       '/usr/bin/sips',

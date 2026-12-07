@@ -332,7 +332,7 @@ export function SettingsModal({
                   Launch at Login
                 </div>
                 <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Start Dev Launcher silently in the system tray when you sign in.
+                  Start RunRack silently in the system tray when you sign in.
                 </div>
               </div>
               <button

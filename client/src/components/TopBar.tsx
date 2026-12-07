@@ -77,7 +77,7 @@ export function TopBar({
           className="font-semibold text-[15px] tracking-tight truncate"
           style={{ color: 'var(--text-primary)' }}
         >
-          Dev Launcher
+          RunRack
         </span>
       </div>
 

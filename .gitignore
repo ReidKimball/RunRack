@@ -5,6 +5,7 @@ server/dist/
 electron/dist/
 release/
 .dev-launcher-data/
+.runrack-data/
 *.log
 .DS_Store
 Thumbs.db

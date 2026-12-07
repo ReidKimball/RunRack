@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, Menu, nativeImage, shell, Tray } from 'electron';
 import type { ServerEvent } from '../shared/types.js';
-import { loadSettings } from '../server/src/config.js';
-import { createDevLauncherApp, type AppInstance } from '../server/src/index.js';
+import { getDefaultDataDir, loadSettings, migrateLegacyDataFiles } from '../server/src/config.js';
+import { createRunRackApp, type AppInstance } from '../server/src/index.js';
 import { hydrateShellPath } from '../server/src/shellEnv.js';
 
 let mainWindow: BrowserWindow | null = null;
@@ -27,9 +27,13 @@ function resolveAssetPath(...segments: string[]): string {
 }
 
 function getDataDir(): string {
-  return app.isPackaged
-    ? app.getPath('userData')
-    : path.resolve(process.cwd(), '.dev-launcher-data');
+  if (!app.isPackaged) {
+    return getDefaultDataDir();
+  }
+  const userData = app.getPath('userData');
+  const legacyAppData = path.join(app.getPath('appData'), 'Dev Launcher');
+  migrateLegacyDataFiles(legacyAppData, userData);
+  return userData;
 }
 
 function applyLoginItem(enabled: boolean): void {
@@ -57,7 +61,7 @@ function installMacAppMenu(): void {
         { role: 'unhide' },
         { type: 'separator' },
         {
-          label: 'Quit Dev Launcher',
+          label: 'Quit RunRack',
           accelerator: 'Command+Q',
           click: () => {
             isQuitting = true;
@@ -99,12 +103,12 @@ function updateTrayMenu(): void {
       : 'No active servers';
 
   tray.setToolTip(
-    runningServices > 0 ? `Dev Launcher · ${runningServices} running` : 'Dev Launcher'
+    runningServices > 0 ? `RunRack · ${runningServices} running` : 'RunRack'
   );
 
   const menu = Menu.buildFromTemplate([
     {
-      label: 'Open Dev Launcher',
+      label: 'Open RunRack',
       click: () => showMainWindow(),
     },
     { type: 'separator' },
@@ -130,7 +134,7 @@ function updateTrayMenu(): void {
     },
     { type: 'separator' },
     {
-      label: 'Quit Dev Launcher',
+      label: 'Quit RunRack',
       click: () => {
         isQuitting = true;
         app.quit();
@@ -161,7 +165,7 @@ function createMainWindow(): void {
     height: 840,
     minWidth: 920,
     minHeight: 600,
-    title: 'Dev Launcher',
+    title: 'RunRack',
     backgroundColor: '#0B0E13',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: process.platform !== 'darwin',
@@ -206,7 +210,7 @@ function createSystemTray(): void {
     : nativeImage.createEmpty();
 
   tray = new Tray(icon);
-  tray.setToolTip('Dev Launcher');
+  tray.setToolTip('RunRack');
   if (process.platform !== 'darwin') {
     tray.on('click', () => {
       if (mainWindow?.isVisible()) {
@@ -223,10 +227,12 @@ function createSystemTray(): void {
 async function startBackendServer(): Promise<number> {
   const dataDir = getDataDir();
   const settings = loadSettings(dataDir);
-  const preferredPort = Number(process.env.DEV_LAUNCHER_PORT ?? settings.port ?? 4111);
+  const preferredPort = Number(
+    process.env.RUNRACK_PORT ?? process.env.DEV_LAUNCHER_PORT ?? settings.port ?? 4111
+  );
   const clientDistDir = path.join(app.getAppPath(), 'client', 'dist');
 
-  appInstance = await createDevLauncherApp({
+  appInstance = await createRunRackApp({
     dataDir,
     runtimeMode: app.isPackaged ? 'electron-packaged' : 'electron-dev',
     clientDistDir: fs.existsSync(path.join(clientDistDir, 'index.html'))

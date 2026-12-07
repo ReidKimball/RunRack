@@ -37,7 +37,7 @@ function resolveClientDistDir(explicitDir?: string): string {
   return candidates[0];
 }
 
-export async function createDevLauncherApp(options?: {
+export async function createRunRackApp(options?: {
   dataDir?: string;
   clientDistDir?: string;
   enableWatcher?: boolean;
@@ -51,7 +51,7 @@ export async function createDevLauncherApp(options?: {
   const logger = new AppLogger({ dataDir });
   logger.info(
     'startup',
-    `Starting Dev Launcher v${readAppVersion()} (${process.platform}/${process.arch}, runtime=${runtimeMode})`
+    `Starting RunRack v${readAppVersion()} (${process.platform}/${process.arch}, runtime=${runtimeMode})`
   );
 
   let settings: LauncherSettings = loadSettings(dataDir);
@@ -155,16 +155,16 @@ const isEntrypoint = (() => {
 
 if (isEntrypoint) {
   const settings = loadSettings();
-  const port = Number(process.env.DEV_LAUNCHER_PORT ?? settings.port ?? 4111);
+  const port = Number(process.env.RUNRACK_PORT ?? process.env.DEV_LAUNCHER_PORT ?? settings.port ?? 4111);
 
-  createDevLauncherApp()
+  createRunRackApp()
     .then((instance) => {
       const server = instance.app.listen(port, '127.0.0.1', () => {
-        console.log(`Dev Launcher running on http://localhost:${port}`);
+        console.log(`RunRack running on http://localhost:${port}`);
       });
 
       const handleShutdown = async () => {
-        console.log('\nShutting down Dev Launcher and stopping active dev servers...');
+        console.log('\nShutting down RunRack and stopping active dev servers...');
         server.close();
         await instance.close();
         process.exit(0);
@@ -178,7 +178,7 @@ if (isEntrypoint) {
       });
     })
     .catch((err) => {
-      console.error('Failed to start Dev Launcher:', err);
+      console.error('Failed to start RunRack:', err);
       process.exit(1);
     });
 }

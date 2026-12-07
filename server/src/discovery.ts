@@ -22,7 +22,7 @@ interface ManifestService {
   expectedPort?: number;
 }
 
-interface DevLauncherManifest {
+interface RunRackManifest {
   name?: string;
   stackBadges?: string[];
   services: ManifestService[];
@@ -440,7 +440,7 @@ function discoverSingleProject(
     return candidate;
   };
 
-  // 0. User-configured in-app service overrides (.dev-launcher-data/overrides.json)
+  // 0. User-configured in-app service overrides (.runrack-data/overrides.json or legacy .dev-launcher-data/overrides.json)
   const override = getProjectOverride(projectDir, overrides);
   if (override && Array.isArray(override.services) && override.services.length > 0) {
     const badges = Array.from(
@@ -464,8 +464,10 @@ function discoverSingleProject(
     };
   }
 
-  // 1. Explicit dev-launcher.json manifest
-  const manifest = readJsonSafe<DevLauncherManifest>(path.join(projectDir, 'dev-launcher.json'));
+  // 1. Explicit runrack.json manifest (with legacy dev-launcher.json fallback)
+  const manifest =
+    readJsonSafe<RunRackManifest>(path.join(projectDir, 'runrack.json')) ??
+    readJsonSafe<RunRackManifest>(path.join(projectDir, 'dev-launcher.json'));
   if (manifest && Array.isArray(manifest.services) && manifest.services.length > 0) {
     const services: ServiceDefinition[] = manifest.services
       .filter((s) => s && typeof s.name === 'string' && typeof s.command === 'string')

@@ -14,7 +14,7 @@ describe('shellEnv cross-platform helpers', () => {
     const noisyOutput = [
       'Welcome to Oh My Zsh!',
       'Last login: Sun Dec 6 13:45:00 on ttys001',
-      '__DEV_LAUNCHER_PATH_START__/opt/homebrew/bin:/Users/reid/.nvm/versions/node/v22.12.0/bin:/usr/bin:/bin__DEV_LAUNCHER_PATH_END__',
+      '__RUNRACK_PATH_START__/opt/homebrew/bin:/Users/reid/.nvm/versions/node/v22.12.0/bin:/usr/bin:/bin__RUNRACK_PATH_END__',
       'extra trailing line',
     ].join('\n');
 
@@ -119,13 +119,13 @@ describe('shellEnv cross-platform helpers', () => {
     expect(winHint).toContain('nodejs.org');
   });
 
-  it('strips inherited npm lifecycle vars and Dev Launcher node_modules/.bin from child env', () => {
+  it('strips inherited npm lifecycle vars and RunRack node_modules/.bin from child env', () => {
     const cleanWin = buildCleanChildEnv(
       {
-        Path: 'C:\\Users\\Reid\\dev launcher\\node_modules\\.bin;C:\\Program Files\\nodejs;C:\\Windows\\System32',
+        Path: 'C:\\Users\\Reid\\runrack\\node_modules\\.bin;C:\\Program Files\\nodejs;C:\\Windows\\System32',
         npm_lifecycle_event: 'desktop',
-        npm_package_name: 'dev-launcher',
-        INIT_CWD: 'C:\\Users\\Reid\\dev launcher',
+        npm_package_name: 'runrack',
+        INIT_CWD: 'C:\\Users\\Reid\\runrack',
         USERPROFILE: 'C:\\Users\\Reid',
       },
       'win32'

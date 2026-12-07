@@ -154,7 +154,7 @@ export function ServiceEditorModal({
               Edit Services — {project.name}
             </h2>
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Saved locally by Dev Launcher without modifying your project repository.
+              Saved locally by RunRack without modifying your project repository.
             </p>
           </div>
           <button

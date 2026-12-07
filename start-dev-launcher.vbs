@@ -1,5 +1,5 @@
-' Starts the Dev Launcher local daemon silently in the background (no console window).
-' You can also drop a shortcut to this file into Win+R -> shell:startup so Dev Launcher starts on Windows login.
+' Legacy compatibility wrapper — starts the RunRack local daemon silently in the background (no console window).
+' Prefer start-runrack.vbs for new shortcuts (Win+R -> shell:startup).
 Set WshShell = CreateObject("WScript.Shell")
 Set FSO = CreateObject("Scripting.FileSystemObject")
 RepoDir = FSO.GetParentFolderName(WScript.ScriptFullName)

@@ -7,7 +7,7 @@ import { discoverProjects } from '../src/discovery.js';
 const tempDirs: string[] = [];
 
 function makeTempRoot(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-disc-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-disc-'));
   tempDirs.push(dir);
   return dir;
 }
@@ -86,7 +86,7 @@ describe('discoverProjects', () => {
     expect(found[0].services[1].framework).toBe('FastAPI');
   });
 
-  it('respects dev-launcher.json and mprocs.yaml precedence and skips ignored folders', async () => {
+  it('respects runrack.json, legacy dev-launcher.json fallback, and mprocs.yaml precedence and skips ignored folders', async () => {
     const root = makeTempRoot();
 
     // Ignored folder
@@ -105,14 +105,32 @@ describe('discoverProjects', () => {
       'procs:\n  web:\n    shell: "npm run dev"\n  worker:\n    shell: "python worker.py"\n'
     );
 
-    // dev-launcher.json project
+    // runrack.json project (takes precedence over legacy dev-launcher.json if both exist)
     const manifestProj = path.join(root, 'beta-manifest');
     fs.mkdirSync(manifestProj);
     fs.writeFileSync(
-      path.join(manifestProj, 'dev-launcher.json'),
+      path.join(manifestProj, 'runrack.json'),
       JSON.stringify({
         stackBadges: ['Custom'],
         services: [{ name: 'api', framework: 'Node', command: 'node index.js', expectedPort: 4040 }],
+      })
+    );
+    fs.writeFileSync(
+      path.join(manifestProj, 'dev-launcher.json'),
+      JSON.stringify({
+        stackBadges: ['Legacy'],
+        services: [{ name: 'legacy-api', framework: 'Node', command: 'node legacy.js', expectedPort: 4041 }],
+      })
+    );
+
+    // Legacy dev-launcher.json fallback project
+    const legacyProj = path.join(root, 'gamma-legacy');
+    fs.mkdirSync(legacyProj);
+    fs.writeFileSync(
+      path.join(legacyProj, 'dev-launcher.json'),
+      JSON.stringify({
+        stackBadges: ['Legacy'],
+        services: [{ name: 'worker', framework: 'Python', command: 'python worker.py', expectedPort: 5050 }],
       })
     );
 
@@ -123,10 +141,14 @@ describe('discoverProjects', () => {
       idePreset: 'vscode',
     });
 
-    expect(found.map((p) => p.name)).toEqual(['alpha-mprocs', 'beta-manifest']);
+    expect(found.map((p) => p.name)).toEqual(['alpha-mprocs', 'beta-manifest', 'gamma-legacy']);
     expect(found[0].source).toBe('mprocs');
     expect(found[0].services).toHaveLength(2);
     expect(found[1].source).toBe('manifest');
+    expect(found[1].services[0].name).toBe('api');
     expect(found[1].services[0].expectedPort).toBe(4040);
+    expect(found[2].source).toBe('manifest');
+    expect(found[2].services[0].name).toBe('worker');
+    expect(found[2].services[0].expectedPort).toBe(5050);
   });
 });

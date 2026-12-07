@@ -11,6 +11,7 @@ import {
   buildGitHubFeatureUrl,
   buildTallyFeedbackUrl,
   platformToGitHubOsOption,
+  truncateAtWordBoundary,
 } from '../../shared/feedbackLinks.js';
 import {
   AppLogger,
@@ -242,11 +243,43 @@ describe('Feedback & GitHub Issue Form URL builders', () => {
     expect(parsedTally.searchParams.get('wish')).toBe('Pin running projects');
   });
 
-  it('truncates oversized diagnostics in buildGitHubBugUrl to stay under maxUrlLength', () => {
+  it('populates GitHub body description with full untruncated text and truncates oversized diagnostics cleanly', () => {
+    const wishSentence =
+      'I wish I could see all the used ports from all actively running projects in one view that just shows the used ports in numerical order.';
+    const featureUrl = new URL(
+      buildGitHubFeatureUrl({
+        category: 'workflow-friction',
+        friction: wishSentence,
+        idealFlow: 'Sort active ports ascending in a unified view',
+        appVersion: '2.0.0',
+        platform: 'win32',
+        arch: 'x64',
+      })
+    );
+
+    // Full 135-char sentence fits cleanly in title without mid-word truncation
+    expect(featureUrl.searchParams.get('title')).toBe(`[Workflow] ${wishSentence}`);
+    expect(featureUrl.searchParams.get('labels')).toBe('enhancement');
+
+    // Full text + 10x wish + OS/version are placed directly in GitHub's description (body) box
+    const featureBody = featureUrl.searchParams.get('body') ?? '';
+    expect(featureBody).toContain('### Workflow Friction');
+    expect(featureBody).toContain(wishSentence);
+    expect(featureBody).toContain('### What Would Make This 10x Better?');
+    expect(featureBody).toContain('Sort active ports ascending in a unified view');
+    expect(featureBody).toContain('- **OS:** Windows (`win32 · x64`)');
+    expect(featureBody).toContain('- **App Version:** `2.0.0`');
+
+    // Long multi-sentence paragraphs truncate title on a clean word/sentence boundary, never mid-word
+    expect(truncateAtWordBoundary('word '.repeat(40).trim(), 80).endsWith('...')).toBe(true);
+    expect(truncateAtWordBoundary('I wish I could see all running projects clearly', 35)).toBe(
+      'I wish I could see all running...'
+    );
+
     const hugeDiagnostics = `### Environment\n${'x'.repeat(9000)}`;
     const { url, diagnosticsTruncated } = buildGitHubBugUrl({
       title: 'Port detection stuck',
-      whatHappened: 'Stayed on Starting',
+      whatHappened: 'Stayed on Starting even after server bound to 8000.',
       steps: '1. Click Start',
       appVersion: '2.0.0',
       platform: 'win32',
@@ -260,54 +293,30 @@ describe('Feedback & GitHub Issue Form URL builders', () => {
     expect(url.length).toBeLessThanOrEqual(2000);
     const parsed = new URL(url);
     expect(parsed.searchParams.get('title')).toBe('[Bug] Port detection stuck');
-    expect(parsed.searchParams.get('diagnostics')).toContain('truncated to fit URL limit');
+    expect(parsed.searchParams.get('labels')).toBe('bug');
+    const bugBody = parsed.searchParams.get('body') ?? '';
+    expect(bugBody).toContain('Stayed on Starting even after server bound to 8000.');
+    expect(bugBody).toContain('truncated to fit URL limit');
   });
 
-  it('aligns every GitHub query parameter key with field IDs in .github/ISSUE_TEMPLATE/*.yml', () => {
+  it('validates .github/ISSUE_TEMPLATE/*.yml schemas and keeps blank_issues_enabled: true for body prefill', () => {
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
     const bugYaml = YAML.parse(
       fs.readFileSync(path.join(repoRoot, '.github', 'ISSUE_TEMPLATE', 'bug_report.yml'), 'utf-8')
-    ) as { body: Array<{ id?: string; attributes?: { options?: string[] } }> };
+    ) as { body: Array<{ id?: string }> };
     const featureYaml = YAML.parse(
       fs.readFileSync(
         path.join(repoRoot, '.github', 'ISSUE_TEMPLATE', 'feature_request.yml'),
         'utf-8'
       )
-    ) as { body: Array<{ id?: string; attributes?: { options?: string[] } }> };
+    ) as { body: Array<{ id?: string }> };
+    const configYaml = YAML.parse(
+      fs.readFileSync(path.join(repoRoot, '.github', 'ISSUE_TEMPLATE', 'config.yml'), 'utf-8')
+    ) as { blank_issues_enabled?: boolean };
 
-    const bugIds = new Set(bugYaml.body.map((item) => item.id).filter(Boolean));
-    const featureIds = new Set(featureYaml.body.map((item) => item.id).filter(Boolean));
-
-    const bugUrl = new URL(
-      buildGitHubBugUrl({
-        title: 'Sample bug',
-        whatHappened: 'Broken',
-        steps: 'Step 1',
-        appVersion: '2.0.0',
-        platform: 'win32',
-        arch: 'x64',
-        includeDiagnostics: true,
-        diagnosticsMarkdown: '### Environment',
-      }).url
-    );
-    for (const key of bugUrl.searchParams.keys()) {
-      if (key === 'template' || key === 'title') continue;
-      expect(bugIds.has(key)).toBe(true);
-    }
-
-    const featureUrl = new URL(
-      buildGitHubFeatureUrl({
-        category: 'workflow-friction',
-        friction: 'Too many clicks',
-        idealFlow: 'One shortcut',
-        appVersion: '2.0.0',
-        platform: 'darwin',
-        arch: 'arm64',
-      })
-    );
-    for (const key of featureUrl.searchParams.keys()) {
-      if (key === 'template' || key === 'title') continue;
-      expect(featureIds.has(key)).toBe(true);
-    }
+    expect(configYaml.blank_issues_enabled).toBe(true);
+    expect(bugYaml.body.some((item) => item.id === 'what-happened')).toBe(true);
+    expect(bugYaml.body.some((item) => item.id === 'diagnostics')).toBe(true);
+    expect(featureYaml.body.some((item) => item.id === 'friction')).toBe(true);
   });
 });

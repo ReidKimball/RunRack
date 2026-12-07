@@ -26,6 +26,39 @@ export function formatVersionWithArch(appVersion: string, arch?: string): string
   return cleanArch ? `${cleanVersion} (${cleanArch})` : cleanVersion;
 }
 
+export function truncateAtWordBoundary(text: string, maxChars = 140): string {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxChars) return normalized;
+
+  // Prefer ending cleanly at the first sentence if it fits reasonably
+  const sentenceMatch = normalized.slice(0, maxChars).match(/^(.+?[.!?])\s/);
+  if (sentenceMatch && sentenceMatch[1].length >= 24) {
+    return sentenceMatch[1];
+  }
+
+  const slice = normalized.slice(0, Math.max(1, maxChars - 3));
+  const lastSpace = slice.lastIndexOf(' ');
+  const cleanCut = lastSpace >= Math.floor(slice.length * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return `${cleanCut.trimEnd()}...`;
+}
+
+function formatEnvironmentSection(params: {
+  appVersion: string;
+  platform: string;
+  arch?: string;
+}): string {
+  const osLabel = platformToGitHubOsOption(params.platform);
+  const rawPlatform = params.platform.trim() || 'unknown';
+  const archDetail = params.arch?.trim() ? `${rawPlatform} · ${params.arch.trim()}` : rawPlatform;
+  const cleanVersion = params.appVersion.trim() || '2.0.0';
+
+  return [
+    '### Environment',
+    `- **OS:** ${osLabel} (\`${archDetail}\`)`,
+    `- **App Version:** \`${cleanVersion}\``,
+  ].join('\n');
+}
+
 export interface TallyFeedbackUrlParams {
   baseUrl?: string;
   appVersion: string;
@@ -76,40 +109,58 @@ export interface GitHubFeatureUrlParams {
   arch?: string;
 }
 
+function categoryPrefix(category?: FeedbackCategory): string {
+  if (category === 'workflow-friction') return '[Workflow] ';
+  if (category === 'general') return '[Feedback] ';
+  return '[Idea] ';
+}
+
+function categoryHeading(category?: FeedbackCategory): string {
+  if (category === 'workflow-friction') return '### Workflow Friction';
+  if (category === 'general') return '### Feedback';
+  return '### Feature Idea / Problem';
+}
+
 function defaultFeatureTitle(category?: FeedbackCategory, friction?: string): string {
+  const prefix = categoryPrefix(category);
   const firstLine = (friction ?? '')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find(Boolean);
-  if (!firstLine) return '';
-  const snippet = firstLine.length > 72 ? `${firstLine.slice(0, 69).trimEnd()}...` : firstLine;
-  const prefix =
-    category === 'workflow-friction'
-      ? '[Workflow] '
-      : category === 'general'
-        ? '[Feedback] '
-        : '[Idea] ';
-  return `${prefix}${snippet}`;
+  if (!firstLine) return prefix;
+  return `${prefix}${truncateAtWordBoundary(firstLine, 140)}`;
 }
 
 export function buildGitHubFeatureUrl(params: GitHubFeatureUrlParams): string {
   const baseRepo = (params.repoUrl ?? GITHUB_REPO_URL).replace(/\/+$/, '');
   const url = new URL(`${baseRepo}/issues/new`);
-  url.searchParams.set('template', 'feature_request.yml');
+  url.searchParams.set('labels', 'enhancement');
 
-  const computedTitle = params.title?.trim() || defaultFeatureTitle(params.category, params.friction);
+  const computedTitle =
+    params.title?.trim() || defaultFeatureTitle(params.category, params.friction);
   if (computedTitle) {
     url.searchParams.set('title', computedTitle);
   }
-  if (params.friction?.trim()) {
-    url.searchParams.set('friction', params.friction.trim());
-  }
-  if (params.idealFlow?.trim()) {
-    url.searchParams.set('ideal-flow', params.idealFlow.trim());
-  }
-  url.searchParams.set('os', platformToGitHubOsOption(params.platform));
-  url.searchParams.set('version', formatVersionWithArch(params.appVersion, params.arch));
 
+  const sections: string[] = [];
+  const fullFriction = params.friction?.trim();
+  sections.push(
+    `${categoryHeading(params.category)}\n${fullFriction || '_Describe the workflow friction or idea here..._'}`
+  );
+
+  if (params.idealFlow?.trim()) {
+    sections.push(`### What Would Make This 10x Better?\n${params.idealFlow.trim()}`);
+  }
+
+  sections.push(
+    formatEnvironmentSection({
+      appVersion: params.appVersion,
+      platform: params.platform,
+      arch: params.arch,
+    })
+  );
+
+  url.searchParams.set('body', sections.join('\n\n'));
   return url.toString();
 }
 
@@ -135,29 +186,49 @@ const DEFAULT_MAX_GITHUB_URL_LENGTH = 6500;
 const TRUNCATION_NOTICE =
   '\n\n...(diagnostics truncated to fit URL limit — full scrubbed output copied to clipboard via Copy Diagnostics)';
 
+function defaultBugTitle(title?: string, whatHappened?: string): string {
+  const rawTitle = title?.trim();
+  if (rawTitle) {
+    return rawTitle.toLowerCase().startsWith('[bug]') ? rawTitle : `[Bug] ${rawTitle}`;
+  }
+  const firstLine = (whatHappened ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (!firstLine) return '[Bug] ';
+  return `[Bug] ${truncateAtWordBoundary(firstLine, 140)}`;
+}
+
 export function buildGitHubBugUrl(params: GitHubBugUrlParams): BuiltBugUrl {
   const baseRepo = (params.repoUrl ?? GITHUB_REPO_URL).replace(/\/+$/, '');
   const maxUrlLength = params.maxUrlLength ?? DEFAULT_MAX_GITHUB_URL_LENGTH;
 
-  const makeUrl = (diagnosticsValue?: string): string => {
+  const computedTitle = defaultBugTitle(params.title, params.whatHappened);
+  const baseSections: string[] = [
+    `### What Happened\n${params.whatHappened?.trim() || '_Describe what happened and what you expected..._'}`,
+  ];
+  if (params.steps?.trim()) {
+    baseSections.push(`### Steps to Reproduce\n${params.steps.trim()}`);
+  }
+
+  const makeUrl = (diagnosticsSection?: string): string => {
     const url = new URL(`${baseRepo}/issues/new`);
-    url.searchParams.set('template', 'bug_report.yml');
-    if (params.title?.trim()) {
-      const rawTitle = params.title.trim();
-      const prefixed = rawTitle.toLowerCase().startsWith('[bug]') ? rawTitle : `[Bug] ${rawTitle}`;
-      url.searchParams.set('title', prefixed);
+    url.searchParams.set('labels', 'bug');
+    url.searchParams.set('title', computedTitle);
+
+    const sections = [...baseSections];
+    if (diagnosticsSection) {
+      sections.push(diagnosticsSection);
+    } else {
+      sections.push(
+        formatEnvironmentSection({
+          appVersion: params.appVersion,
+          platform: params.platform,
+          arch: params.arch,
+        })
+      );
     }
-    if (params.whatHappened?.trim()) {
-      url.searchParams.set('what-happened', params.whatHappened.trim());
-    }
-    if (params.steps?.trim()) {
-      url.searchParams.set('steps', params.steps.trim());
-    }
-    url.searchParams.set('os', platformToGitHubOsOption(params.platform));
-    url.searchParams.set('version', formatVersionWithArch(params.appVersion, params.arch));
-    if (diagnosticsValue) {
-      url.searchParams.set('diagnostics', diagnosticsValue);
-    }
+    url.searchParams.set('body', sections.join('\n\n'));
     return url.toString();
   };
 
@@ -173,6 +244,7 @@ export function buildGitHubBugUrl(params: GitHubBugUrlParams): BuiltBugUrl {
   }
 
   // Binary search the longest prefix of rawDiag that fits within maxUrlLength
+  // (never truncating the user's bug description sections!)
   let low = 0;
   let high = rawDiag.length;
   let best = '';
@@ -189,8 +261,13 @@ export function buildGitHubBugUrl(params: GitHubBugUrlParams): BuiltBugUrl {
   }
 
   if (!best) {
+    const fallbackDiag = `${formatEnvironmentSection({
+      appVersion: params.appVersion,
+      platform: params.platform,
+      arch: params.arch,
+    })}\n\n### Scrubbed Diagnostics\n_Full scrubbed diagnostics copied to clipboard — press Ctrl+V / Cmd+V to paste._`;
     return {
-      url: makeUrl('Paste full scrubbed diagnostics from Copy Diagnostics.'),
+      url: makeUrl(fallbackDiag),
       diagnosticsTruncated: true,
     };
   }

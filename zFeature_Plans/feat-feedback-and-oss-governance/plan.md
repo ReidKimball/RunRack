@@ -15,14 +15,14 @@ Issues:
    - **Structured GitHub Issue Forms (`.github/ISSUE_TEMPLATE/`):**
      - `bug_report.yml` (`what-happened`, `steps`, `os`, `version`, `diagnostics`)
      - `feature_request.yml` (`friction`, `ideal-flow`, `os`, `version`) framed around workflow friction rather than UI prescriptions
-     - `config.yml` (`blank_issues_enabled: false`)
+     - `config.yml` (`blank_issues_enabled: true` so direct web visitors see the structured YAML templates while in-app links can pre-fill GitHub's **Add a description** box directly via `body=...`)
 
 2. **TopBar Megaphone Button, Tabbed `Feedback & Bug Report` Modal & `Ctrl+K` Integration (`REI-845`):**
    - **TopBar Entry Point:** A square `Megaphone` icon button (`title="Send feedback or report a bug"`) sits immediately to the left of the light/dark theme toggle button in `TopBar.tsx`.
    - **Command Palette (`Ctrl+K` / `⌘K`):** Typing `feedback`, `bug`, `issue`, `idea`, `feature`, or `diagnostics` surfaces progressive-disclosure quick actions opening the modal directly on either **Share Feedback** or **Report a Bug**.
    - **Tabbed `Feedback & Bug Report` Modal (`FeedbackModal.tsx`):**
-     - **Tab 1 — `Share Feedback`:** Category pills (**Feature Idea**, **Workflow Friction**, **General Feedback**), optional workflow-friction & ideal-flow inputs (never blocking immediate 1-click launch), built-in Tally Quick Form URL support (`TALLY_FEEDBACK_URL` in `shared/feedbackLinks.ts` passing `?v=&os=&arch=&category=&feedback=&wish=`), and **Open Feature Request on GitHub ↗** pre-filling `feature_request.yml`.
-     - **Tab 2 — `Report a Bug`:** Optional short summary & what-happened/steps inputs, live scrollable preview of **Scrubbed Local Diagnostics**, 1-click **Copy Diagnostics** button (`Copied!` state), **Include diagnostics in GitHub bug report** checkbox, and **Open Bug Report on GitHub ↗** pre-filling `bug_report.yml` (with smart URL-length guard that auto-copies full diagnostics to clipboard if truncated).
+     - **Tab 1 — `Share Feedback`:** Category pills (**Feature Idea**, **Workflow Friction**, **General Feedback**), optional workflow-friction & ideal-flow inputs (never blocking immediate 1-click launch), built-in Tally Quick Form URL support (`TALLY_FEEDBACK_URL` in `shared/feedbackLinks.ts` passing `?v=&os=&arch=&category=&feedback=&wish=`), and **Open Feature Request on GitHub ↗** populating GitHub's **Add a title** (up to 140 chars on a whole-word boundary) and **Add a description** (`body=...`) with the full untruncated text, 10x wish, OS, and app version.
+     - **Tab 2 — `Report a Bug`:** Optional short summary & what-happened/steps inputs, live scrollable preview of **Scrubbed Local Diagnostics**, 1-click **Copy Diagnostics** button (`Copied!` state), **Include diagnostics in GitHub bug report** checkbox, and **Open Bug Report on GitHub ↗** populating GitHub's **Add a title** and **Add a description** (`body=...`) with the full bug description and scrubbed diagnostics (with smart URL-length guard that auto-copies full diagnostics to clipboard if truncated).
 
 3. **Privacy-Safe Rotating Local Error Log (`app.log`) & Diagnostics API (`REI-845`):**
    - Writes internal startup, discovery, port-conflict, missing-command, and service/route errors to `<dataDir>/app.log` (`.dev-launcher-data/app.log` in dev/CLI; `app.getPath('userData')/app.log` in packaged Electron), rotating to `app.log.1` when size reaches 1 MB (`1_048_576` bytes).
@@ -81,7 +81,7 @@ npm run dev
 
 3. In the top-right header bar, immediately to the left of the Sun/Moon theme button, click the **Send feedback or report a bug** (`Megaphone` icon) button. Confirm the **Feedback & Bug Report** modal opens on the **Share Feedback** tab.
 4. Select **Workflow Friction**, type `Hard to tell which project owns port 3000` in **What workflow friction are you hitting, or what's on your mind?**, and type `Group running ports at top` in **What would make this 10x better? (Optional)**.
-5. Click **Open Feature Request on GitHub ↗** and confirm your browser opens `github.com/ReidKimball/Dev-Launcher/issues/new?template=feature_request.yml...` with those fields, OS (`Windows`), and App Version (`2.0.0 (x64)`) pre-filled in the URL.
+5. Click **Open Feature Request on GitHub ↗** and confirm GitHub's **Create new issue** page opens with a clean non-truncated **Add a title** AND the full untruncated workflow friction text, 10x wish, OS (`Windows`), and App Version (`2.0.0`) populated directly inside the **Add a description** box.
 
 ### Check Report a Bug Tab, Scrubbed Diagnostics & Copy Diagnostics
 
@@ -90,7 +90,7 @@ npm run dev
    - App version (`2.0.0`), OS/arch (`win32` / `x64`), runtime mode, detected IDEs, project count, and recent `app.log` entries appear.
    - No raw `C:\Users\Reid` path or `.env` secret appears anywhere (user home paths are replaced with `~`).
 8. Click **Copy Diagnostics**. Confirm the button switches to **Copied!** and pasting into any text editor shows the clean Markdown diagnostics block.
-9. In **Short summary**, enter `Test bug prefill`, leave **Include diagnostics in GitHub bug report** checked, and click **Open Bug Report on GitHub ↗**. Confirm your browser opens `github.com/ReidKimball/Dev-Launcher/issues/new?template=bug_report.yml...` with title, OS, version, and diagnostics pre-encoded in the URL.
+9. In **Short summary**, enter `Test bug prefill`, leave **Include diagnostics in GitHub bug report** checked, and click **Open Bug Report on GitHub ↗**. Confirm GitHub's **Create new issue** page opens with `[Bug] Test bug prefill` in **Add a title** and your bug details + scrubbed diagnostics populated directly inside **Add a description**.
 
 ### Check Command Palette (`Ctrl+K` / `⌘K`) & Governance Files
 

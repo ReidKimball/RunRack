@@ -16,7 +16,13 @@
 
 ---
 
+Agentic coding agents empower you to create more projects than ever before. But this creates a mess of remembering folder paths to cd into, and all the commands to launch your development servers. It's a lot to manage, and you can't slow down.
+
 Stop juggling terminal tabs, forgotten background processes, and port collisions. Point RunRack at your code folders and manage all of your local dev servers from one calm desktop app.
+
+<p align="center">
+  <img src="./docs/screenshots/runrack-dashboard.png" alt="RunRack main dashboard managing a multi-service full-stack project with live logs" width="100%" />
+</p>
 
 ## Features
 
@@ -24,6 +30,21 @@ Stop juggling terminal tabs, forgotten background processes, and port collisions
 - **One-click process control** — Start, stop, and restart individual services or entire projects with live color-coded logs, uptime, memory usage, and clickable `localhost` URL detection.
 - **Port conflict & dependency recovery** — Spots ports already in use (with one-click kill) and flags missing packages with an inline install action.
 - **Fast navigation** — Open any project straight into your preferred IDE (VS Code, Cursor, Windsurf, Antigravity, T3 Code, and more), jump anywhere with `Ctrl+K` / `⌘K`, and keep servers running cleanly from the system tray.
+
+<table>
+  <tr>
+    <td width="27%" align="center" valign="top">
+      <img src="./docs/screenshots/runrack-running-projects.png" alt="RunRack sidebar showing multiple running projects and Stop All control" />
+      <br />
+      <sub><strong>Multi-project status</strong> — Track active services across projects at a glance, or stop everything in one click.</sub>
+    </td>
+    <td width="73%" align="center" valign="top">
+      <img src="./docs/screenshots/runrack-settings.png" alt="RunRack Settings modal showing auto-detected IDEs, launch at login, and watched root folders" />
+      <br />
+      <sub><strong>IDE &amp; folder setup</strong> — Auto-detected editors, Launch at Login, and watched project root folders.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Download
 

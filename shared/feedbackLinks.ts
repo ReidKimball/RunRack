@@ -1,8 +1,6 @@
 import type { FeedbackCategory } from './types.js';
 
-// Kept pointing at the current GitHub repo name; GitHub automatically redirects
-// once the repository is renamed to RunRack on github.com (changing early would 404).
-export const GITHUB_REPO_URL = 'https://github.com/ReidKimball/Dev-Launcher';
+export const GITHUB_REPO_URL = 'https://github.com/ReidKimball/RunRack';
 
 /**
  * Optional 30-second Tally feedback form URL (e.g. 'https://tally.so/r/xxxxxx').

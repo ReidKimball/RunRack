@@ -38,40 +38,64 @@ export function TopBar({
           aria-hidden="true"
           className="shrink-0"
         >
-          <polygon
-            points="32,8 53,20 53,44 32,56 11,44 11,20"
-            stroke="var(--accent-emerald)"
-            strokeWidth="2.5"
-            fill="var(--accent-emerald-soft)"
+          <defs>
+            <clipPath id="topbar-rr-body-clip">
+              <rect x="5" y="5" width="54" height="54" rx="12" />
+            </clipPath>
+            <clipPath id="topbar-rr-pill-clip">
+              <rect x="15" y="36.5" width="34" height="15" rx="7.5" />
+            </clipPath>
+            <clipPath id="topbar-rr-knob-clip">
+              <circle cx="41.5" cy="44" r="5.25" />
+            </clipPath>
+          </defs>
+          <rect x="2" y="2" width="60" height="60" rx="15" fill="#090C10" />
+          <g clipPath="url(#topbar-rr-body-clip)">
+            <rect x="5" y="5" width="54" height="54" fill="#0E131C" />
+            <rect x="5" y="5" width="54" height="50.5" rx="12" fill="#46556E" />
+            <rect x="5" y="7.8" width="54" height="47.7" rx="11" fill="#181F2C" />
+          </g>
+          <polyline
+            points="17.4,15.5 26.2,22.6 17.4,29.7"
+            stroke="#10B981"
+            strokeWidth="4.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points="17.4,13.8 26.2,20.9 17.4,28"
+            stroke="#FFFFFF"
+            strokeWidth="4.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
           <line
-            x1="32"
-            y1="8"
-            x2="32"
-            y2="56"
-            stroke="var(--accent-emerald)"
-            strokeOpacity="0.55"
-            strokeWidth="1.75"
+            x1="31.2"
+            y1="29.7"
+            x2="44.2"
+            y2="29.7"
+            stroke="#10B981"
+            strokeWidth="4.8"
+            strokeLinecap="round"
           />
           <line
-            x1="11"
-            y1="20"
-            x2="53"
-            y2="44"
-            stroke="var(--accent-emerald)"
-            strokeOpacity="0.55"
-            strokeWidth="1.75"
+            x1="31.2"
+            y1="28"
+            x2="44.2"
+            y2="28"
+            stroke="#FFFFFF"
+            strokeWidth="4.8"
+            strokeLinecap="round"
           />
-          <line
-            x1="53"
-            y1="20"
-            x2="11"
-            y2="44"
-            stroke="var(--accent-emerald)"
-            strokeOpacity="0.55"
-            strokeWidth="1.75"
-          />
-          <circle cx="32" cy="32" r="4" fill="var(--accent-emerald)" />
+          <g clipPath="url(#topbar-rr-pill-clip)">
+            <rect x="15" y="36.5" width="34" height="15" fill="#059669" />
+            <rect x="15" y="36.5" width="34" height="13.3" rx="6.65" fill="#10B981" />
+            <circle cx="41.5" cy="45.1" r="5.35" fill="#047857" />
+          </g>
+          <g clipPath="url(#topbar-rr-knob-clip)">
+            <circle cx="41.5" cy="44" r="5.25" fill="#CBD5E1" />
+            <circle cx="41.5" cy="42.7" r="5.25" fill="#FFFFFF" />
+          </g>
         </svg>
         <span
           className="font-semibold text-[15px] tracking-tight truncate"

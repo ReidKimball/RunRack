@@ -595,33 +595,17 @@ export function FeedbackModal({
               </button>
             )
           ) : (
-            <>
-              <button
-                type="button"
-                disabled={!diagnostics?.markdown}
-                onClick={() => void handleCopyDiagnostics()}
-                className="h-9 px-3.5 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 hover:opacity-90"
-                style={{
-                  backgroundColor: copied ? 'var(--accent-emerald-soft)' : 'transparent',
-                  borderColor: copied ? 'var(--accent-emerald-border)' : 'var(--border-strong)',
-                  color: copied ? 'var(--accent-emerald)' : 'var(--text-secondary)',
-                }}
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied!' : 'Copy Diagnostics'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenGitHubBug}
-                className="h-9 px-4 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-90"
-                style={{
-                  backgroundColor: 'var(--accent-emerald)',
-                  color: '#ffffff',
-                }}
-              >
-                Open Bug Report on GitHub ↗
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={handleOpenGitHubBug}
+              className="h-9 px-4 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--accent-emerald)',
+                color: '#ffffff',
+              }}
+            >
+              Open Bug Report on GitHub ↗
+            </button>
           )}
         </div>
       </div>

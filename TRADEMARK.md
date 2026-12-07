@@ -8,7 +8,8 @@ The following assets remain the exclusive property of Reid Kimball ("Maintainer"
 
 - The product name **Dev Launcher** (and any successor official product name adopted for this repository)
 - Official wordmarks, logos, application icons, and tray icons (including assets under `build/`)
-- Official website domains, release channels, and publisher identifiers (such as `com.reidkimball.devlauncher`)
+- Official website domains (such as `reidkimball.com` and official project subdomains/domains) and release channels
+- Official OS application bundle and publisher identifiers (which use reverse-DNS format, such as `com.reidkimball.devlauncher`)
 
 ## Permitted Nominative Use
 

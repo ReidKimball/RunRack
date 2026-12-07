@@ -1,5 +1,5 @@
-appId: com.reidkimball.devlauncher
-productName: Dev Launcher
+appId: com.reidkimball.runrack
+productName: RunRack
 directories:
   output: release
   buildResources: build
@@ -23,7 +23,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Dev Launcher
+  shortcutName: RunRack
 mac:
   icon: build/icon.png
   category: public.app-category.developer-tools

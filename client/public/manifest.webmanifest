@@ -1,6 +1,6 @@
 {
-  "name": "Dev Launcher",
-  "short_name": "Dev Launcher",
+  "name": "RunRack",
+  "short_name": "RunRack",
   "description": "Local multi-server development launcher and live log workbench",
   "start_url": "/",
   "display": "standalone",

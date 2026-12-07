@@ -16,11 +16,14 @@ import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 
-const THEME_STORAGE_KEY = 'dev-launcher-theme';
+const THEME_STORAGE_KEY = 'runrack-theme';
+const LEGACY_THEME_STORAGE_KEY = 'dev-launcher-theme';
 
 function getInitialTheme(): 'dark' | 'light' {
   try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const saved =
+      window.localStorage.getItem(THEME_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
     // ignore storage errors
@@ -327,7 +330,7 @@ export function App() {
             color: 'var(--accent-red)',
           }}
         >
-          Reconnecting to local Dev Launcher daemon…
+          Reconnecting to local RunRack daemon…
         </div>
       )}
 

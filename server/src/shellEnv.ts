@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const PATH_START_MARKER = '__DEV_LAUNCHER_PATH_START__';
-const PATH_END_MARKER = '__DEV_LAUNCHER_PATH_END__';
+const PATH_START_MARKER = '__RUNRACK_PATH_START__';
+const PATH_END_MARKER = '__RUNRACK_PATH_END__';
 
 let hasHydratedPath = false;
 
@@ -209,8 +209,8 @@ export function hydrateShellPath(options?: { force?: boolean }): string {
 /**
  * Builds a clean child environment for launched project dev servers & installers.
  * Strips `npm_*` lifecycle variables and any `node_modules/.bin` entries inherited
- * when Dev Launcher itself is started via `npm run desktop` / `npm run dev` so
- * managed projects never accidentally execute Dev Launcher's own vite/tsc/tsx binaries.
+ * when RunRack itself is started via `npm run desktop` / `npm run dev` so
+ * managed projects never accidentally execute RunRack's own vite/tsc/tsx binaries.
  */
 export function buildCleanChildEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
@@ -316,5 +316,5 @@ export function formatMissingCommandHint(
       ? 'Install Python / activate its virtual environment'
       : `Verify "${commandName}" is installed and on your PATH`;
 
-  return `"${commandName}" was not found in PATH. ${installTip}, then restart Dev Launcher if you just installed it.`;
+  return `"${commandName}" was not found in PATH. ${installTip}, then restart RunRack if you just installed it.`;
 }

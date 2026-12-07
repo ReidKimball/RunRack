@@ -312,7 +312,7 @@ describe('resolveTerminalLaunch (cross-platform)', () => {
 
 describe('ProcessManager.installDependenciesAndRetry', () => {
   it('runs the detected install command, waits for exit 0, and automatically restarts the server', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-dep-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-dep-'));
     tempDirs.push(dir);
     const port = await getFreePort();
 

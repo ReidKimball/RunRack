@@ -25,8 +25,8 @@ afterEach(() => {
 
 describe('in-app service overrides', () => {
   it('saves, merges into discovery without touching project repo, and resets cleanly', async () => {
-    const root = makeTempDir('dev-launcher-ovr-root-');
-    const dataDir = makeTempDir('dev-launcher-ovr-data-');
+    const root = makeTempDir('runrack-ovr-root-');
+    const dataDir = makeTempDir('runrack-ovr-data-');
     const proj = path.join(root, 'my-app');
     fs.mkdirSync(proj);
     fs.writeFileSync(
@@ -69,7 +69,7 @@ describe('in-app service overrides', () => {
   });
 
   it('rejects empty service lists', () => {
-    const dataDir = makeTempDir('dev-launcher-ovr-err-');
+    const dataDir = makeTempDir('runrack-ovr-err-');
     expect(() => saveProjectOverride('C:\\fake\\proj', [], dataDir)).toThrow(
       /At least one valid service/
     );

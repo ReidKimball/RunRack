@@ -17,9 +17,10 @@ import {
   AppLogger,
   buildDiagnosticsReport,
   formatDiagnosticsMarkdown,
+  readAppVersion,
   scrubSensitiveText,
 } from '../src/diagnostics.js';
-import { createDevLauncherApp, type AppInstance } from '../src/index.js';
+import { createRunRackApp, type AppInstance } from '../src/index.js';
 
 const tempDirs: string[] = [];
 const activeApps: Array<{ instance: AppInstance; server: http.Server }> = [];
@@ -85,7 +86,7 @@ describe('scrubSensitiveText', () => {
 
 describe('AppLogger', () => {
   it('writes scrubbed lines and rotates app.log to app.log.1 when maxBytes is exceeded', () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-log-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-log-'));
     tempDirs.push(dataDir);
 
     const logger = new AppLogger({
@@ -117,8 +118,12 @@ describe('AppLogger', () => {
 });
 
 describe('Diagnostics report & GET /api/diagnostics', () => {
+  it('reads the current app version from package.json ("name": "runrack")', () => {
+    expect(readAppVersion()).toBe('2.0.0');
+  });
+
   it('formats a clean Markdown diagnostics summary with zero raw home paths', () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-diag-unit-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-diag-unit-'));
     tempDirs.push(dataDir);
     const homeDir = path.dirname(dataDir);
     const logger = new AppLogger({ dataDir, homeDir });
@@ -169,9 +174,9 @@ describe('Diagnostics report & GET /api/diagnostics', () => {
     expect(md).not.toContain(homeDir);
   });
 
-  it('serves GET /api/diagnostics from createDevLauncherApp with scrubbed paths and startup log', async () => {
-    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-roots-'));
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-api-data-'));
+  it('serves GET /api/diagnostics from createRunRackApp with scrubbed paths and startup log', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-roots-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-api-data-'));
     tempDirs.push(rootDir, dataDir);
 
     fs.writeFileSync(
@@ -180,7 +185,7 @@ describe('Diagnostics report & GET /api/diagnostics', () => {
       'utf-8'
     );
 
-    const instance = await createDevLauncherApp({
+    const instance = await createRunRackApp({
       dataDir,
       enableWatcher: false,
       enableTelemetryPoll: false,
@@ -201,7 +206,7 @@ describe('Diagnostics report & GET /api/diagnostics', () => {
 
     expect(body.report.appVersion).toBe('2.0.0');
     expect(body.report.runtimeMode).toBe('electron-dev');
-    expect(body.report.recentErrors.some((line) => line.includes('[startup]'))).toBe(true);
+    expect(body.report.recentErrors.some((line) => line.includes('[startup] Starting RunRack v2.0.0'))).toBe(true);
     expect(body.markdown).toContain('### Environment');
     expect(body.markdown).toContain('### Recent Internal Log (app.log)');
     expect(body.markdown).not.toContain(os.homedir());

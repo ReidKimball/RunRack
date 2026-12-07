@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dev-launcher-shell-v1';
+const CACHE_NAME = 'runrack-shell-v1';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -21,7 +21,7 @@ body:
     id: ideal-flow
     attributes:
       label: What would an ideal flow feel like? (Optional)
-      description: If Dev Launcher solved this cleanly without cluttering the UI, what would happen?
+      description: If RunRack solved this cleanly without cluttering the UI, what would happen?
       placeholder: e.g. Group active ports at the top or let me pin favorite projects...
     validations:
       required: false

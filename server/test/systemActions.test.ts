@@ -2,8 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadSettings, saveSettings } from '../src/config.js';
-import { createDevLauncherApp } from '../src/index.js';
+import {
+  getDefaultDataDir,
+  loadSettings,
+  migrateLegacyDataFiles,
+  saveSettings,
+} from '../src/config.js';
+import { createRunRackApp } from '../src/index.js';
 import type { ServerEvent } from '../../shared/types.js';
 import {
   getAvailableIdes,
@@ -81,7 +86,7 @@ describe('systemActions & IDE configuration', () => {
   });
 
   it('persists idePreset and keeps legacy config.json files compatible', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-cfg-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-cfg-'));
     tempDirs.push(dir);
 
     // Legacy config without idePreset defaults cleanly to vscode
@@ -106,6 +111,50 @@ describe('systemActions & IDE configuration', () => {
     expect(reloaded.idePreset).toBe('antigravity');
   });
 
+  it('resolves .runrack-data by default, falls back to existing .dev-launcher-data, and migrates packaged legacy files', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-datadir-'));
+    tempDirs.push(base);
+
+    // 1. Clean workspace -> .runrack-data
+    expect(getDefaultDataDir(base)).toBe(path.join(base, '.runrack-data'));
+
+    // 2. Legacy .dev-launcher-data exists and .runrack-data does not -> falls back seamlessly
+    const legacyDir = path.join(base, '.dev-launcher-data');
+    fs.mkdirSync(legacyDir);
+    fs.writeFileSync(
+      path.join(legacyDir, 'config.json'),
+      JSON.stringify({ rootFolders: [base], ignoredFolders: [], port: 4222, idePreset: 'cursor' })
+    );
+    expect(getDefaultDataDir(base)).toBe(legacyDir);
+    expect(loadSettings(getDefaultDataDir(base)).idePreset).toBe('cursor');
+
+    // 3. Once .runrack-data exists, it takes precedence
+    const preferredDir = path.join(base, '.runrack-data');
+    fs.mkdirSync(preferredDir);
+    expect(getDefaultDataDir(base)).toBe(preferredDir);
+
+    // 4. migrateLegacyDataFiles copies config.json & overrides.json without overwriting existing files
+    const pkgLegacy = path.join(base, 'AppData', 'Dev Launcher');
+    const pkgTarget = path.join(base, 'AppData', 'RunRack');
+    fs.mkdirSync(pkgLegacy, { recursive: true });
+    fs.writeFileSync(path.join(pkgLegacy, 'config.json'), JSON.stringify({ port: 4333 }));
+    fs.writeFileSync(path.join(pkgLegacy, 'overrides.json'), JSON.stringify({ demo: { services: [] } }));
+    migrateLegacyDataFiles(pkgLegacy, pkgTarget);
+    expect(JSON.parse(fs.readFileSync(path.join(pkgTarget, 'config.json'), 'utf-8'))).toEqual({
+      port: 4333,
+    });
+    expect(JSON.parse(fs.readFileSync(path.join(pkgTarget, 'overrides.json'), 'utf-8'))).toEqual({
+      demo: { services: [] },
+    });
+
+    // Does not overwrite existing target config.json
+    fs.writeFileSync(path.join(pkgTarget, 'config.json'), JSON.stringify({ port: 4444 }));
+    migrateLegacyDataFiles(pkgLegacy, pkgTarget);
+    expect(JSON.parse(fs.readFileSync(path.join(pkgTarget, 'config.json'), 'utf-8'))).toEqual({
+      port: 4444,
+    });
+  });
+
   it('extracts a valid PNG icon buffer from an installed Windows IDE executable', async () => {
     const installed = getAvailableIdes().find((i) => i.id !== 'custom' && i.installed);
     if (!installed || process.platform !== 'win32') return;
@@ -117,11 +166,11 @@ describe('systemActions & IDE configuration', () => {
   });
 
   it('syncs launchAtLogin updates across AppInstance, config.json, and SSE snapshots', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-tray-sync-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-tray-sync-'));
     tempDirs.push(dir);
     let callbackValue: boolean | undefined;
 
-    const instance = await createDevLauncherApp({
+    const instance = await createRunRackApp({
       dataDir: dir,
       enableWatcher: false,
       enableTelemetryPoll: false,

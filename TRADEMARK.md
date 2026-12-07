@@ -6,14 +6,14 @@ While the source code in this repository is publicly licensed under the [MIT Lic
 
 The following assets remain the exclusive property of Reid Kimball ("Maintainer"):
 
-- The product name **Dev Launcher** (and any successor official product name adopted for this repository)
+- The product name **RunRack** (and any successor official product name adopted for this repository)
 - Official wordmarks, logos, application icons, and tray icons (including assets under `build/`)
 - Official website domains (such as `reidkimball.com` and official project subdomains/domains) and release channels
-- Official OS application bundle and publisher identifiers (which use reverse-DNS format, such as `com.reidkimball.devlauncher`)
+- Official OS application bundle and publisher identifiers (which use reverse-DNS format, such as `com.reidkimball.runrack`)
 
 ## Permitted Nominative Use
 
-You may truthfully refer to **Dev Launcher** in plain text to:
+You may truthfully refer to **RunRack** in plain text to:
 
 - Link to this official repository or official releases
 - State accurately that your fork or modified version is derived from the open-source source code in this repository

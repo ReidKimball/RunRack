@@ -1,6 +1,6 @@
-# Dev Launcher — Agent Engineering Guide (`AGENTS.md`)
+# RunRack — Agent Engineering Guide (`AGENTS.md`)
 
-Dev Launcher is a cross-platform desktop app (**Windows, macOS, Linux**) built with **Electron + React/Vite (`client/`) + Node/TypeScript (`server/`)**.
+RunRack is a cross-platform desktop app (**Windows, macOS, Linux**) built with **Electron + React/Vite (`client/`) + Node/TypeScript (`server/`)**.
 
 ---
 

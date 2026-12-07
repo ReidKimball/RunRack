@@ -50,7 +50,7 @@ describe('macOS parity helpers', () => {
 </plist>`;
     expect(parseMacInfoPlistIconFile(plist)).toBe('AppIcon.icns');
 
-    const appsDir = makeTempDir('dev-launcher-mac-apps-');
+    const appsDir = makeTempDir('runrack-mac-apps-');
     const appBundle = path.join(appsDir, 'Cursor.app');
     const resources = path.join(appBundle, 'Contents', 'Resources');
     fs.mkdirSync(resources, { recursive: true });
@@ -63,7 +63,7 @@ describe('macOS parity helpers', () => {
   });
 
   it('detects Unix-style .venv/bin/python3 executables', () => {
-    const projDir = makeTempDir('dev-launcher-unix-venv-');
+    const projDir = makeTempDir('runrack-unix-venv-');
     const binDir = path.join(projDir, '.venv', 'bin');
     fs.mkdirSync(binDir, { recursive: true });
     const py3 = path.join(binDir, 'python3');

@@ -233,7 +233,7 @@ export function readAppVersion(): string {
         version?: unknown;
       };
       if (typeof parsed.version === 'string' && parsed.version.trim()) {
-        if (parsed.name === 'dev-launcher') {
+        if (parsed.name === 'runrack' || parsed.name === 'dev-launcher') {
           return parsed.version.trim();
         }
         fallbackVersion ??= parsed.version.trim();

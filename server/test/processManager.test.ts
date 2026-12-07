@@ -60,7 +60,7 @@ describe('ProcessManager', () => {
   });
 
   it('spawns a real server, sniffs its port, captures logs, and cleanly kills the Windows process tree', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-proc-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-proc-'));
     tempDirs.push(dir);
     const port = await getFreePort();
 
@@ -136,7 +136,7 @@ server.listen(${port}, '127.0.0.1', () => {
   });
 
   it('keeps running status and detectedUrl intact when syncDiscoveredProjects runs during startup before URL detection and telemetry polling', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-rescan-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-rescan-'));
     tempDirs.push(dir);
     const port = await getFreePort();
 
@@ -233,7 +233,7 @@ setInterval(() => {}, 10000);
   });
 
   it('promotes to running via promoteTimer and handles unexpected exit on live project state after a rescan', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-launcher-promote-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrack-promote-'));
     tempDirs.push(dir);
 
     const scriptPath = path.join(dir, 'silent-then-crash.mjs');

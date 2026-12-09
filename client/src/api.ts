@@ -3,10 +3,12 @@ import type {
   LauncherSettings,
   ListeningPort,
   LogEntry,
+  PreflightCheckResult,
   ProjectState,
   ServerEvent,
   ServiceDefinition,
   SnapshotPayload,
+  StartConflictAction,
 } from '../../shared/types';
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -32,16 +34,36 @@ export const api = {
   rescan: () => apiJson<SnapshotPayload>('/api/rescan', { method: 'POST' }),
   stopAll: () => apiJson<SnapshotPayload>('/api/stop-all', { method: 'POST' }),
 
-  startProject: (id: string) =>
-    apiJson<ProjectState>(`/api/projects/${encodeURIComponent(id)}/start`, { method: 'POST' }),
+  preflightStart: (projectId: string, serviceId?: string) =>
+    apiJson<PreflightCheckResult>(`/api/projects/${encodeURIComponent(projectId)}/preflight`, {
+      method: 'POST',
+      body: JSON.stringify(serviceId ? { serviceId } : {}),
+    }),
+
+  startProject: (id: string, conflictAction?: StartConflictAction) =>
+    apiJson<ProjectState & { stoppedProjects?: Array<{ id: string; name: string }> }>(
+      `/api/projects/${encodeURIComponent(id)}/start`,
+      {
+        method: 'POST',
+        body: JSON.stringify(conflictAction ? { conflictAction } : {}),
+      }
+    ),
   stopProject: (id: string) =>
     apiJson<ProjectState>(`/api/projects/${encodeURIComponent(id)}/stop`, { method: 'POST' }),
   restartProject: (id: string) =>
     apiJson<ProjectState>(`/api/projects/${encodeURIComponent(id)}/restart`, { method: 'POST' }),
 
-  startService: (projectId: string, serviceId: string) =>
-    apiJson<ProjectState>(
+  startService: (projectId: string, serviceId: string, conflictAction?: StartConflictAction) =>
+    apiJson<ProjectState & { stoppedProjects?: Array<{ id: string; name: string }> }>(
       `/api/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(serviceId)}/start`,
+      {
+        method: 'POST',
+        body: JSON.stringify(conflictAction ? { conflictAction } : {}),
+      }
+    ),
+  reclaimServicePort: (projectId: string, serviceId: string) =>
+    apiJson<ProjectState & { stoppedProjectName?: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(serviceId)}/reclaim-port`,
       { method: 'POST' }
     ),
   stopService: (projectId: string, serviceId: string) =>

@@ -80,6 +80,7 @@ export function saveProjectOverride(
       command,
       cwd,
       expectedPort,
+      expectedPortSource: expectedPort ? 'explicit' : undefined,
     });
   }
 

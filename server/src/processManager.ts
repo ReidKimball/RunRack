@@ -4,16 +4,31 @@ import type {
   LauncherSettings,
   LogEntry,
   LogLevel,
+  PortDrift,
+  PreflightCheckResult,
+  PreflightPortConflict,
   ProjectState,
   ServerEvent,
   ServiceState,
   SnapshotPayload,
+  StartConflictAction,
 } from '../../shared/types.js';
 import { getAvailableIdes } from './systemActions.js';
 import type { AppLogger } from './diagnostics.js';
 import {
+  loadLearnedPorts,
+  makeLearnedPortKey,
+  resolveTargetPort,
+  saveLearnedPort,
+  type LearnedPortsMap,
+} from './learnedPorts.js';
+import {
   extractConflictPortFromLine,
+  extractPortDriftFromLine,
   findProcessOnPort,
+  isPortOccupiedTcp,
+  killPortProcess,
+  scanListeningPorts,
   type ManagedProcessInfo,
 } from './portScanner.js';
 import { detectMissingDependency } from './dependencyDetector.js';
@@ -39,6 +54,7 @@ interface RunningHandle {
   stoppingIntentional: boolean;
   recentLines: string[];
   missingCommandHintEmitted?: boolean;
+  driftedFromPort?: number;
 }
 
 function stripAnsi(text: string): string {
@@ -265,6 +281,8 @@ export class ProcessManager extends EventEmitter {
   private logs = new Map<string, LogEntry[]>(); // key: `${projectId}::${serviceId}`
   private settings: LauncherSettings;
   private readonly logger?: Pick<AppLogger, 'info' | 'warn' | 'error'>;
+  private readonly dataDir?: string;
+  private learnedPorts: LearnedPortsMap;
   private logSeq = 1;
   private pollTimer: NodeJS.Timeout | null = null;
   private pollingInFlight = false;
@@ -272,11 +290,14 @@ export class ProcessManager extends EventEmitter {
   constructor(
     settings: LauncherSettings,
     enableTelemetryPoll = true,
-    logger?: Pick<AppLogger, 'info' | 'warn' | 'error'>
+    logger?: Pick<AppLogger, 'info' | 'warn' | 'error'>,
+    dataDir?: string
   ) {
     super();
     this.settings = settings;
     this.logger = logger;
+    this.dataDir = dataDir;
+    this.learnedPorts = dataDir ? loadLearnedPorts(dataDir) : {};
     if (enableTelemetryPoll) {
       this.pollTimer = setInterval(() => {
         void this.pollTelemetry();
@@ -350,18 +371,42 @@ export class ProcessManager extends EventEmitter {
     this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
   }
 
+  private applyLearnedPort(projectPath: string, service: ServiceState): ServiceState {
+    const resolved = resolveTargetPort(service, projectPath, this.learnedPorts);
+    return {
+      ...service,
+      expectedPort: resolved.port,
+      expectedPortSource: resolved.source,
+    };
+  }
+
+  private recordLearnedPort(projectPath: string, service: ServiceState, port: number): void {
+    if (service.expectedPortSource === 'explicit') return;
+    const key = makeLearnedPortKey(projectPath, service.id);
+    if (this.learnedPorts[key] !== port) {
+      this.learnedPorts = this.dataDir
+        ? saveLearnedPort(projectPath, service.id, port, this.dataDir)
+        : { ...this.learnedPorts, [key]: port };
+    }
+    service.expectedPort = port;
+    service.expectedPortSource = 'learned';
+  }
+
   public syncDiscoveredProjects(discovered: ProjectState[]): void {
     const nextMap = new Map<string, ProjectState>();
 
     for (const incoming of discovered) {
+      const normalizedServices = incoming.services.map((svc) =>
+        this.applyLearnedPort(incoming.path, svc)
+      );
       const existing = this.projects.get(incoming.id);
       if (!existing) {
-        nextMap.set(incoming.id, incoming);
+        nextMap.set(incoming.id, { ...incoming, services: normalizedServices });
         continue;
       }
 
       // Preserve live runtime fields for any running or starting services
-      const mergedServices: ServiceState[] = incoming.services.map((incSvc) => {
+      const mergedServices: ServiceState[] = normalizedServices.map((incSvc) => {
         const oldSvc = existing.services.find((s) => s.id === incSvc.id);
         if (oldSvc && this.handles.has(this.serviceKey(incoming.id, incSvc.id))) {
           return {
@@ -376,6 +421,7 @@ export class ProcessManager extends EventEmitter {
             lastExitCode: oldSvc.lastExitCode,
             lastError: oldSvc.lastError,
             portConflict: oldSvc.portConflict,
+            portDrift: oldSvc.portDrift,
             missingDependency: oldSvc.missingDependency,
             installingDependencies: oldSvc.installingDependencies,
           };
@@ -425,6 +471,7 @@ export class ProcessManager extends EventEmitter {
         map.set(handle.pid, {
           projectId: project.id,
           projectName: project.name,
+          serviceId: service.id,
           serviceName: service.name,
         });
       }
@@ -524,6 +571,7 @@ export class ProcessManager extends EventEmitter {
     service.lastError = undefined;
     service.lastExitCode = undefined;
     service.portConflict = undefined;
+    service.portDrift = undefined;
     service.missingDependency = undefined;
     service.installingDependencies = undefined;
     this.recomputeProjectCounts(project);
@@ -710,6 +758,7 @@ export class ProcessManager extends EventEmitter {
     service.lastError = undefined;
     service.lastExitCode = undefined;
     service.portConflict = undefined;
+    service.portDrift = undefined;
     service.missingDependency = undefined;
     this.recomputeProjectCounts(project);
     this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
@@ -922,7 +971,15 @@ export class ProcessManager extends EventEmitter {
 
     const { project, service } = live;
 
-    const conflictPort = extractConflictPortFromLine(clean);
+    const driftSignal = extractPortDriftFromLine(clean);
+    if (driftSignal) {
+      handle.driftedFromPort = driftSignal.fromPort;
+      if (driftSignal.toPort && driftSignal.toPort !== driftSignal.fromPort) {
+        this.attachPortDrift(handle, project, service, driftSignal.fromPort, driftSignal.toPort);
+      }
+    }
+
+    const conflictPort = driftSignal ? null : extractConflictPortFromLine(clean);
     if (conflictPort !== null) {
       service.portConflict = { port: conflictPort };
       this.logger?.warn(
@@ -930,7 +987,7 @@ export class ProcessManager extends EventEmitter {
         `Port conflict on :${conflictPort} while starting ${handle.projectId}/${serviceName}`
       );
       this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
-      void findProcessOnPort(conflictPort).then((info) => {
+      void findProcessOnPort(conflictPort, this.getManagedRootPids()).then((info) => {
         const current = this.getLiveService(handle.projectId, handle.serviceId);
         if (info && current && current.service.portConflict?.port === conflictPort) {
           current.service.portConflict = info;
@@ -945,6 +1002,7 @@ export class ProcessManager extends EventEmitter {
       service.detectedPort = detected.port;
       service.detectedUrl = detected.url;
       changed = true;
+      this.evaluateDetectedPort(handle, project, service, detected.port);
     }
     if (service.status === 'starting' && detected) {
       if (handle.promoteTimer) {
@@ -960,6 +1018,183 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
+  private findManagedHolderForPort(
+    port: number,
+    excludeProjectId?: string,
+    excludeServiceId?: string
+  ): Extract<PreflightPortConflict['holder'], { kind: 'managed' }> | null {
+    for (const handle of this.handles.values()) {
+      if (excludeProjectId && handle.projectId === excludeProjectId) {
+        if (!excludeServiceId || handle.serviceId === excludeServiceId) {
+          continue;
+        }
+      }
+      const live = this.getLiveService(handle.projectId, handle.serviceId);
+      if (!live) continue;
+      const { project, service } = live;
+      if (service.status !== 'running' && service.status !== 'starting') continue;
+      const activePort = service.detectedPort ?? service.expectedPort;
+      if (activePort === port) {
+        return {
+          kind: 'managed',
+          projectId: project.id,
+          projectName: project.name,
+          serviceId: service.id,
+          serviceName: service.name,
+        };
+      }
+    }
+    return null;
+  }
+
+  private attachPortDrift(
+    handle: RunningHandle,
+    project: ProjectState,
+    service: ServiceState,
+    expectedPort: number,
+    actualPort: number
+  ): void {
+    const managedHolder = this.findManagedHolderForPort(
+      expectedPort,
+      handle.projectId,
+      handle.serviceId
+    );
+    const drift: PortDrift = managedHolder
+      ? {
+          expectedPort,
+          actualPort,
+          holderProjectId: managedHolder.projectId,
+          holderProjectName: managedHolder.projectName,
+          holderServiceId: managedHolder.serviceId,
+          holderServiceName: managedHolder.serviceName,
+        }
+      : {
+          expectedPort,
+          actualPort,
+        };
+
+    service.portDrift = drift;
+    this.logger?.warn(
+      'ports',
+      `Port drift on ${handle.projectId}/${service.name}: expected :${expectedPort}, bound :${actualPort}` +
+        (managedHolder ? ` (held by ${managedHolder.projectName})` : '')
+    );
+
+    if (!managedHolder) {
+      const key = this.serviceKey(handle.projectId, handle.serviceId);
+      void findProcessOnPort(expectedPort, this.getManagedRootPids()).then((info) => {
+        if (this.handles.get(key) !== handle) return;
+        const current = this.getLiveService(handle.projectId, handle.serviceId);
+        if (!current || !current.service.portDrift || current.service.portDrift.expectedPort !== expectedPort) {
+          return;
+        }
+        if (info?.projectId && info.projectName) {
+          current.service.portDrift = {
+            ...current.service.portDrift,
+            holderProjectId: info.projectId,
+            holderProjectName: info.projectName,
+            holderServiceId: info.serviceId,
+            holderServiceName: info.serviceName,
+          };
+          this.emitEvent({ type: 'project-update', data: this.cloneProject(current.project) });
+        } else if (info?.pid) {
+          current.service.portDrift = {
+            ...current.service.portDrift,
+            holderPid: info.pid,
+            holderProcessName: info.processName,
+          };
+          this.emitEvent({ type: 'project-update', data: this.cloneProject(current.project) });
+        }
+      });
+    }
+  }
+
+  private evaluateDetectedPort(
+    handle: RunningHandle,
+    project: ProjectState,
+    service: ServiceState,
+    detectedPort: number
+  ): void {
+    const baselinePort = handle.driftedFromPort ?? service.expectedPort;
+
+    // 1. Bound cleanly to the expected port (or no prior port expectation)
+    if (!baselinePort || detectedPort === baselinePort) {
+      service.portDrift = undefined;
+      this.recordLearnedPort(project.path, service, detectedPort);
+      return;
+    }
+
+    // 2. Explicit framework port-shift log line was observed
+    if (handle.driftedFromPort !== undefined) {
+      this.attachPortDrift(handle, project, service, baselinePort, detectedPort);
+      return;
+    }
+
+    // 3. No drift log line, but another RunRack-managed service holds baselinePort
+    const managedHolder = this.findManagedHolderForPort(
+      baselinePort,
+      handle.projectId,
+      handle.serviceId
+    );
+    if (managedHolder) {
+      this.attachPortDrift(handle, project, service, baselinePort, detectedPort);
+      return;
+    }
+
+    // 4. Check whether an external OS process holds baselinePort before deciding drift vs custom config port
+    const key = this.serviceKey(handle.projectId, handle.serviceId);
+    void isPortOccupiedTcp(baselinePort).then((occupied) => {
+      if (this.handles.get(key) !== handle) return;
+      const current = this.getLiveService(handle.projectId, handle.serviceId);
+      if (!current || current.service.detectedPort !== detectedPort) return;
+      if (occupied) {
+        this.attachPortDrift(handle, current.project, current.service, baselinePort, detectedPort);
+        this.emitEvent({ type: 'project-update', data: this.cloneProject(current.project) });
+      } else {
+        // Nothing occupies the default port and no shift log occurred -> real configured port (e.g. vite.config.ts)
+        current.service.portDrift = undefined;
+        this.recordLearnedPort(current.project.path, current.service, detectedPort);
+        this.emitEvent({ type: 'project-update', data: this.cloneProject(current.project) });
+      }
+    });
+  }
+
+  private refreshDriftedHoldersAfterStop(stoppedProjectId: string, stoppedServiceId: string): void {
+    for (const project of this.projects.values()) {
+      let updated = false;
+      for (const svc of project.services) {
+        if (!svc.portDrift) continue;
+        const matchedHolder =
+          svc.portDrift.holderProjectId === stoppedProjectId &&
+          (!svc.portDrift.holderServiceId || svc.portDrift.holderServiceId === stoppedServiceId);
+        if (!matchedHolder) continue;
+
+        const nextHolder = this.findManagedHolderForPort(
+          svc.portDrift.expectedPort,
+          project.id,
+          svc.id
+        );
+        svc.portDrift = nextHolder
+          ? {
+              expectedPort: svc.portDrift.expectedPort,
+              actualPort: svc.portDrift.actualPort,
+              holderProjectId: nextHolder.projectId,
+              holderProjectName: nextHolder.projectName,
+              holderServiceId: nextHolder.serviceId,
+              holderServiceName: nextHolder.serviceName,
+            }
+          : {
+              expectedPort: svc.portDrift.expectedPort,
+              actualPort: svc.portDrift.actualPort,
+            };
+        updated = true;
+      }
+      if (updated) {
+        this.emitEvent({ type: 'project-update', data: this.cloneProject(project) });
+      }
+    }
+  }
+
   private cleanupHandle(key: string, handle: RunningHandle): void {
     if (handle.promoteTimer) {
       clearTimeout(handle.promoteTimer);
@@ -969,16 +1204,19 @@ export class ProcessManager extends EventEmitter {
       this.handles.delete(key);
     }
     const live = this.getLiveService(handle.projectId, handle.serviceId);
-    if (!live) return;
-    live.service.pid = undefined;
-    live.service.startedAt = undefined;
-    live.service.uptimeSeconds = undefined;
-    live.service.memoryMb = undefined;
-    live.service.detectedPort = undefined;
-    live.service.detectedUrl = undefined;
-    live.service.installingDependencies = undefined;
-    this.recomputeProjectCounts(live.project);
-    this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
+    if (live) {
+      live.service.pid = undefined;
+      live.service.startedAt = undefined;
+      live.service.uptimeSeconds = undefined;
+      live.service.memoryMb = undefined;
+      live.service.detectedPort = undefined;
+      live.service.detectedUrl = undefined;
+      live.service.portDrift = undefined;
+      live.service.installingDependencies = undefined;
+      this.recomputeProjectCounts(live.project);
+      this.emitEvent({ type: 'project-update', data: this.cloneProject(live.project) });
+    }
+    this.refreshDriftedHoldersAfterStop(handle.projectId, handle.serviceId);
   }
 
   public async stopService(projectId: string, serviceId: string): Promise<ProjectState> {
@@ -1027,6 +1265,230 @@ export class ProcessManager extends EventEmitter {
     }
 
     return this.cloneProject(this.projects.get(projectId) ?? project);
+  }
+
+  public async preflightCheck(
+    projectId: string,
+    serviceId?: string
+  ): Promise<PreflightCheckResult> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+
+    let targetServices: ServiceState[];
+    let targetServiceName: string | undefined;
+    if (serviceId) {
+      const svc = project.services.find((s) => s.id === serviceId);
+      if (!svc) throw new Error(`Service not found: ${serviceId}`);
+      targetServiceName = svc.name;
+      targetServices = this.handles.has(this.serviceKey(projectId, svc.id)) ? [] : [svc];
+    } else {
+      targetServices = project.services.filter(
+        (svc) => !this.handles.has(this.serviceKey(projectId, svc.id))
+      );
+    }
+
+    const conflicts: PreflightPortConflict[] = [];
+    const externalChecks: Array<{ service: ServiceState; port: number }> = [];
+
+    for (const svc of targetServices) {
+      const port = svc.expectedPort;
+      if (!port) continue;
+
+      const managedHolder = this.findManagedHolderForPort(port, projectId);
+      if (managedHolder) {
+        conflicts.push({
+          port,
+          targetServiceId: svc.id,
+          targetServiceName: svc.name,
+          holder: managedHolder,
+        });
+      } else {
+        externalChecks.push({ service: svc, port });
+      }
+    }
+
+    if (externalChecks.length > 0) {
+      const uniquePorts = Array.from(new Set(externalChecks.map((c) => c.port)));
+      const probeResults = await Promise.all(
+        uniquePorts.map(async (port) => ({ port, occupied: await isPortOccupiedTcp(port) }))
+      );
+      const occupiedPorts = new Set(
+        probeResults.filter((r) => r.occupied).map((r) => r.port)
+      );
+
+      if (occupiedPorts.size > 0) {
+        const listening = await scanListeningPorts(this.getManagedRootPids(), new Set([process.pid]));
+        for (const { service, port } of externalChecks) {
+          if (!occupiedPorts.has(port)) continue;
+          const match = listening.find((entry) => entry.port === port);
+          if (match?.managedByLauncher && match.projectId && match.projectName) {
+            if (match.projectId === projectId && (!serviceId || match.serviceId === service.id)) {
+              continue;
+            }
+            conflicts.push({
+              port,
+              targetServiceId: service.id,
+              targetServiceName: service.name,
+              holder: {
+                kind: 'managed',
+                projectId: match.projectId,
+                projectName: match.projectName,
+                serviceId: match.serviceId ?? service.id,
+                serviceName: match.serviceName ?? 'server',
+              },
+            });
+          } else {
+            conflicts.push({
+              port,
+              targetServiceId: service.id,
+              targetServiceName: service.name,
+              holder: {
+                kind: 'external',
+                pid: match?.pid ?? 0,
+                processName: match?.processName ?? 'external process',
+              },
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      serviceId,
+      serviceName: targetServiceName,
+      conflicts,
+    };
+  }
+
+  private async resolvePreflightConflicts(
+    conflicts: PreflightPortConflict[],
+    options: { stopManaged: boolean; killExternal: boolean }
+  ): Promise<{ stoppedProjects: Array<{ id: string; name: string }>; killedPids: number[] }> {
+    const stoppedProjects: Array<{ id: string; name: string }> = [];
+    const killedPids: number[] = [];
+
+    if (options.stopManaged) {
+      const seenProjects = new Map<string, string>();
+      for (const c of conflicts) {
+        if (c.holder.kind === 'managed' && !seenProjects.has(c.holder.projectId)) {
+          seenProjects.set(c.holder.projectId, c.holder.projectName);
+        }
+      }
+      for (const [holderProjectId, holderProjectName] of seenProjects.entries()) {
+        await this.stopProject(holderProjectId);
+        stoppedProjects.push({ id: holderProjectId, name: holderProjectName });
+      }
+    }
+
+    if (options.killExternal) {
+      const seenPids = new Set<number>();
+      for (const c of conflicts) {
+        if (c.holder.kind === 'external' && c.holder.pid > 0 && !seenPids.has(c.holder.pid)) {
+          seenPids.add(c.holder.pid);
+          await killPortProcess(c.holder.pid);
+          killedPids.push(c.holder.pid);
+        }
+      }
+    }
+
+    return { stoppedProjects, killedPids };
+  }
+
+  public async startServiceWithOptions(
+    projectId: string,
+    serviceId: string,
+    conflictAction?: StartConflictAction
+  ): Promise<{ project: ProjectState; stoppedProjects: Array<{ id: string; name: string }> }> {
+    let stoppedProjects: Array<{ id: string; name: string }> = [];
+    const effectivePolicy = this.settings.portConflictPolicy ?? 'ask';
+
+    if (conflictAction === 'stop-conflicting') {
+      const preflight = await this.preflightCheck(projectId, serviceId);
+      const res = await this.resolvePreflightConflicts(preflight.conflicts, {
+        stopManaged: true,
+        killExternal: true,
+      });
+      stoppedProjects = res.stoppedProjects;
+    } else if (!conflictAction && effectivePolicy === 'auto-stop') {
+      const preflight = await this.preflightCheck(projectId, serviceId);
+      const res = await this.resolvePreflightConflicts(preflight.conflicts, {
+        stopManaged: true,
+        killExternal: false,
+      });
+      stoppedProjects = res.stoppedProjects;
+    }
+
+    const project = await this.startService(projectId, serviceId);
+    return { project, stoppedProjects };
+  }
+
+  public async startProjectWithOptions(
+    projectId: string,
+    conflictAction?: StartConflictAction
+  ): Promise<{ project: ProjectState; stoppedProjects: Array<{ id: string; name: string }> }> {
+    let stoppedProjects: Array<{ id: string; name: string }> = [];
+    const effectivePolicy = this.settings.portConflictPolicy ?? 'ask';
+
+    if (conflictAction === 'stop-conflicting') {
+      const preflight = await this.preflightCheck(projectId);
+      const res = await this.resolvePreflightConflicts(preflight.conflicts, {
+        stopManaged: true,
+        killExternal: true,
+      });
+      stoppedProjects = res.stoppedProjects;
+    } else if (!conflictAction && effectivePolicy === 'auto-stop') {
+      const preflight = await this.preflightCheck(projectId);
+      const res = await this.resolvePreflightConflicts(preflight.conflicts, {
+        stopManaged: true,
+        killExternal: false,
+      });
+      stoppedProjects = res.stoppedProjects;
+    }
+
+    const project = await this.startProject(projectId);
+    return { project, stoppedProjects };
+  }
+
+  public async reclaimServicePort(
+    projectId: string,
+    serviceId: string
+  ): Promise<{ project: ProjectState; stoppedProjectName?: string }> {
+    const project = this.projects.get(projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    const service = project.services.find((s) => s.id === serviceId);
+    if (!service) throw new Error(`Service not found: ${serviceId}`);
+
+    const drift = service.portDrift;
+    if (!drift) {
+      throw new Error(`Service "${service.name}" is not experiencing port drift`);
+    }
+
+    const targetPort = drift.expectedPort;
+    let stoppedProjectName: string | undefined;
+
+    // 1. Check live managed holder first (falls back to recorded holderProjectId if still running)
+    const managedHolder = this.findManagedHolderForPort(targetPort, projectId, serviceId);
+    const holderProjectId = managedHolder?.projectId ?? drift.holderProjectId;
+    if (holderProjectId) {
+      const holderProject = this.projects.get(holderProjectId);
+      if (holderProject && holderProject.runningCount > 0) {
+        stoppedProjectName = holderProject.name;
+        await this.stopProject(holderProjectId);
+      }
+    } else {
+      // 2. Check external process holding targetPort
+      const externalPid =
+        drift.holderPid ??
+        (await findProcessOnPort(targetPort, this.getManagedRootPids()))?.pid;
+      if (externalPid && externalPid > 0) {
+        await killPortProcess(externalPid);
+      }
+    }
+
+    const updated = await this.restartService(projectId, serviceId);
+    return { project: updated, stoppedProjectName };
   }
 
   public async restartService(projectId: string, serviceId: string): Promise<ProjectState> {

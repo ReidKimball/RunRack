@@ -81,11 +81,15 @@ export function Sidebar({
             {runningProjects.map((project) => {
               const isSelected = project.id === selectedProjectId;
               const isMulti = project.totalCount > 1;
+              const hasDrift = project.services.some(
+                (s) => (s.status === 'running' || s.status === 'starting') && Boolean(s.portDrift)
+              );
               return (
                 <button
                   key={project.id}
                   type="button"
                   onClick={() => onSelectProject(project.id)}
+                  title={hasDrift ? `${project.name} — running on a shifted port` : undefined}
                   className="relative w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer"
                   style={{
                     backgroundColor: isSelected ? 'var(--bg-selected)' : 'transparent',
@@ -102,7 +106,11 @@ export function Sidebar({
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: 'var(--accent-emerald)' }}
+                      style={{
+                        backgroundColor: hasDrift
+                          ? 'var(--accent-amber)'
+                          : 'var(--accent-emerald)',
+                      }}
                     />
                     <span className="text-[13.5px] font-medium truncate">{project.name}</span>
                   </span>

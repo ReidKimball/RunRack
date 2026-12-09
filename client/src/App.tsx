@@ -3,6 +3,7 @@ import type {
   IdeOption,
   LauncherSettings,
   LogEntry,
+  PreflightCheckResult,
   ProjectState,
   ServiceDefinition,
   ServiceState,
@@ -10,6 +11,7 @@ import type {
 import { api, subscribeToEvents } from './api';
 import { CommandPalette } from './components/CommandPalette';
 import { FeedbackModal, type FeedbackTab } from './components/FeedbackModal';
+import { PortConflictModal } from './components/PortConflictModal';
 import { ProjectStage } from './components/ProjectStage';
 import { ServiceEditorModal } from './components/ServiceEditorModal';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
@@ -46,6 +48,8 @@ export function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackTab, setFeedbackTab] = useState<FeedbackTab>('feedback');
   const [editingProject, setEditingProject] = useState<ProjectState | null>(null);
+  const [pendingConflict, setPendingConflict] = useState<PreflightCheckResult | null>(null);
+  const [conflictResolving, setConflictResolving] = useState(false);
   const [connected, setConnected] = useState(true);
   const [toast, setToast] = useState<{ message: string; kind: 'error' | 'info' } | null>(null);
 
@@ -177,8 +181,77 @@ export function App() {
 
   const selectedLogs = selectedProjectId ? logsByProject[selectedProjectId] ?? [] : [];
 
+  const notifyStoppedProjects = useCallback(
+    (stopped?: Array<{ id: string; name: string }>) => {
+      if (!stopped || stopped.length === 0) return;
+      const names = stopped.map((p) => p.name).join(', ');
+      showToast(`Stopped ${names} to free colliding port${stopped.length > 1 ? 's' : ''}`, 'info');
+    },
+    [showToast]
+  );
+
+  const startWithPreflight = useCallback(
+    (projectId: string, serviceId?: string) => {
+      const busyKey = serviceId ? `service:${projectId}:${serviceId}` : `project:${projectId}`;
+      const policy = settings?.portConflictPolicy ?? 'ask';
+
+      void withBusy(busyKey, async () => {
+        if (policy === 'allow-shift') {
+          if (serviceId) {
+            await api.startService(projectId, serviceId, 'allow-shift');
+          } else {
+            await api.startProject(projectId, 'allow-shift');
+          }
+          return;
+        }
+
+        const preflight = await api.preflightStart(projectId, serviceId);
+        if (preflight.conflicts.length === 0) {
+          if (serviceId) {
+            await api.startService(projectId, serviceId, 'allow-shift');
+          } else {
+            await api.startProject(projectId, 'allow-shift');
+          }
+          return;
+        }
+
+        const hasExternalConflict = preflight.conflicts.some((c) => c.holder.kind === 'external');
+        if (policy === 'auto-stop' && !hasExternalConflict) {
+          const res = serviceId
+            ? await api.startService(projectId, serviceId, 'stop-conflicting')
+            : await api.startProject(projectId, 'stop-conflicting');
+          notifyStoppedProjects(res.stoppedProjects);
+          return;
+        }
+
+        // 'ask' policy, or 'auto-stop' with an external OS process -> prompt user
+        setPendingConflict(preflight);
+      });
+    },
+    [settings?.portConflictPolicy, withBusy, notifyStoppedProjects]
+  );
+
+  const handleResolvePendingConflict = async (action: 'stop-conflicting' | 'allow-shift') => {
+    const current = pendingConflict;
+    if (!current) return;
+    setConflictResolving(true);
+    try {
+      const res = current.serviceId
+        ? await api.startService(current.projectId, current.serviceId, action)
+        : await api.startProject(current.projectId, action);
+      setPendingConflict(null);
+      if (action === 'stop-conflicting') {
+        notifyStoppedProjects(res.stoppedProjects);
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      setConflictResolving(false);
+    }
+  };
+
   const handleStartProject = (id: string) => {
-    void withBusy(`project:${id}`, () => api.startProject(id));
+    startWithPreflight(id);
   };
 
   const handleStopProject = (id: string) => {
@@ -195,11 +268,13 @@ export function App() {
 
   const handleToggleService = (projectId: string, service: ServiceState) => {
     const active = service.status === 'running' || service.status === 'starting';
-    void withBusy(`service:${projectId}:${service.id}`, () =>
-      active
-        ? api.stopService(projectId, service.id)
-        : api.startService(projectId, service.id)
-    );
+    if (active) {
+      void withBusy(`service:${projectId}:${service.id}`, () =>
+        api.stopService(projectId, service.id)
+      );
+    } else {
+      startWithPreflight(projectId, service.id);
+    }
   };
 
   const handleRestartService = (projectId: string, service: ServiceState) => {
@@ -209,12 +284,30 @@ export function App() {
   };
 
   const handleKillConflictAndRetry = (projectId: string, service: ServiceState) => {
-    const pid = service.portConflict?.pid;
-    if (!pid) return;
+    const conflict = service.portConflict;
+    if (!conflict?.pid && !conflict?.projectId) return;
     void withBusy(`service:${projectId}:${service.id}`, async () => {
-      await api.killPort(pid);
-      await api.startService(projectId, service.id);
-      showToast(`Freed port :${service.portConflict?.port} and restarted ${service.name}`, 'info');
+      if (conflict.projectId) {
+        await api.stopProject(conflict.projectId);
+      } else if (conflict.pid) {
+        await api.killPort(conflict.pid);
+      }
+      await api.startService(projectId, service.id, 'allow-shift');
+      showToast(`Freed port :${conflict.port} and restarted ${service.name}`, 'info');
+    });
+  };
+
+  const handleReclaimPort = (projectId: string, service: ServiceState) => {
+    const expectedPort = service.portDrift?.expectedPort;
+    void withBusy(`service:${projectId}:${service.id}`, async () => {
+      const res = await api.reclaimServicePort(projectId, service.id);
+      const portLabel = expectedPort ? `:${expectedPort}` : 'its expected port';
+      showToast(
+        res.stoppedProjectName
+          ? `Stopped ${res.stoppedProjectName} and restarted ${service.name} on ${portLabel}`
+          : `Restarted ${service.name} on ${portLabel}`,
+        'info'
+      );
     });
   };
 
@@ -376,6 +469,7 @@ export function App() {
           onToggleService={handleToggleService}
           onRestartService={handleRestartService}
           onKillConflictAndRetry={handleKillConflictAndRetry}
+          onReclaimPort={handleReclaimPort}
           onInstallAndRetry={handleInstallAndRetry}
           onOpenFolder={handleOpenFolder}
           onOpenTerminal={handleOpenTerminal}
@@ -425,6 +519,14 @@ export function App() {
         onClose={() => setEditingProject(null)}
         onSave={handleSaveProjectServices}
         onReset={handleResetProjectServices}
+      />
+
+      <PortConflictModal
+        conflict={pendingConflict}
+        busy={conflictResolving}
+        onStopConflictingAndStart={() => void handleResolvePendingConflict('stop-conflicting')}
+        onKeepAndStart={() => void handleResolvePendingConflict('allow-shift')}
+        onCancel={() => setPendingConflict(null)}
       />
     </div>
   );

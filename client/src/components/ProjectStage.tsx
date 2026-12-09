@@ -19,6 +19,7 @@ interface ProjectStageProps {
   onToggleService: (projectId: string, service: ServiceState) => void;
   onRestartService: (projectId: string, service: ServiceState) => void;
   onKillConflictAndRetry: (projectId: string, service: ServiceState) => void;
+  onReclaimPort: (projectId: string, service: ServiceState) => void;
   onInstallAndRetry: (projectId: string, service: ServiceState) => void;
   onOpenFolder: (id: string) => void;
   onOpenTerminal: (id: string) => void;
@@ -41,6 +42,7 @@ export function ProjectStage({
   onToggleService,
   onRestartService,
   onKillConflictAndRetry,
+  onReclaimPort,
   onInstallAndRetry,
   onOpenFolder,
   onOpenTerminal,
@@ -226,6 +228,7 @@ export function ProjectStage({
             onToggle={(svc) => onToggleService(project.id, svc)}
             onRestart={(svc) => onRestartService(project.id, svc)}
             onKillConflictAndRetry={(svc) => onKillConflictAndRetry(project.id, svc)}
+            onReclaimPort={(svc) => onReclaimPort(project.id, svc)}
             onInstallAndRetry={(svc) => onInstallAndRetry(project.id, svc)}
           />
         ))}

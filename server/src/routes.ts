@@ -6,6 +6,7 @@ import type {
   RuntimeMode,
   ServerEvent,
   ServiceDefinition,
+  StartConflictAction,
 } from '../../shared/types.js';
 import { getDefaultDataDir, saveSettings } from './config.js';
 import {
@@ -82,10 +83,32 @@ export function createApiRouter(deps: RouteDeps): express.Router {
     }
   });
 
+  const parseConflictAction = (raw: unknown): StartConflictAction | undefined =>
+    raw === 'stop-conflicting' || raw === 'allow-shift' ? raw : undefined;
+
+  router.post('/projects/:id/preflight', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { serviceId?: unknown };
+      const serviceId =
+        typeof body.serviceId === 'string' && body.serviceId.trim()
+          ? body.serviceId.trim()
+          : undefined;
+      const result = await deps.processManager.preflightCheck(String(req.params.id), serviceId);
+      res.json(result);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Preflight check failed' });
+    }
+  });
+
   router.post('/projects/:id/start', async (req: Request, res: Response) => {
     try {
-      const project = await deps.processManager.startProject(String(req.params.id));
-      res.json(project);
+      const body = (req.body ?? {}) as { conflictAction?: unknown };
+      const conflictAction = parseConflictAction(body.conflictAction);
+      const { project, stoppedProjects } = await deps.processManager.startProjectWithOptions(
+        String(req.params.id),
+        conflictAction
+      );
+      res.json({ ...project, stoppedProjects });
     } catch (err) {
       res.status(404).json({ error: err instanceof Error ? err.message : 'Start failed' });
     }
@@ -111,15 +134,35 @@ export function createApiRouter(deps: RouteDeps): express.Router {
 
   router.post('/projects/:id/services/:serviceId/start', async (req: Request, res: Response) => {
     try {
-      const project = await deps.processManager.startService(
+      const body = (req.body ?? {}) as { conflictAction?: unknown };
+      const conflictAction = parseConflictAction(body.conflictAction);
+      const { project, stoppedProjects } = await deps.processManager.startServiceWithOptions(
         String(req.params.id),
-        String(req.params.serviceId)
+        String(req.params.serviceId),
+        conflictAction
       );
-      res.json(project);
+      res.json({ ...project, stoppedProjects });
     } catch (err) {
       res.status(404).json({ error: err instanceof Error ? err.message : 'Service start failed' });
     }
   });
+
+  router.post(
+    '/projects/:id/services/:serviceId/reclaim-port',
+    async (req: Request, res: Response) => {
+      try {
+        const { project, stoppedProjectName } = await deps.processManager.reclaimServicePort(
+          String(req.params.id),
+          String(req.params.serviceId)
+        );
+        res.json({ ...project, stoppedProjectName });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to reclaim port',
+        });
+      }
+    }
+  );
 
   router.post('/projects/:id/services/:serviceId/stop', async (req: Request, res: Response) => {
     try {
@@ -323,6 +366,7 @@ export function createApiRouter(deps: RouteDeps): express.Router {
             : current.customIdeCommand,
         launchAtLogin:
           typeof body.launchAtLogin === 'boolean' ? body.launchAtLogin : current.launchAtLogin,
+        portConflictPolicy: body.portConflictPolicy ?? current.portConflictPolicy,
       };
       const saved = saveSettings(next, deps.dataDir);
       await deps.onSettingsUpdated(saved);

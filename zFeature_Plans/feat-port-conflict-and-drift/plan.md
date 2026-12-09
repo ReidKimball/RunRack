@@ -126,5 +126,6 @@ npm run dev
 
 ## Handoff
 
-- **Linear Issue:** [REI-855](https://linear.app/reid-kimball/issue/REI-855/add-pre-flight-port-conflict-detection-amber-port-drift-recovery-and) (`In Review`)
-- **Branch:** `feat-port-conflict-and-drift`
+- **Status:** **`Done`**
+- **Pull Request:** [#11](https://github.com/ReidKimball/RunRack/pull/11) (`MERGED` to `main` at `36bf5eaafc8a3d2aed2703b5d62e1967cefd757c` / `36bf5ea`; remote & local branch `feat-port-conflict-and-drift` deleted)
+- **Linear Issue:** [REI-855](https://linear.app/reid-kimball/issue/REI-855/add-pre-flight-port-conflict-detection-amber-port-drift-recovery-and) — verified **`Done`**

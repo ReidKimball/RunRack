@@ -5,7 +5,32 @@ import type {
   IdePresetId,
   LauncherSettings,
   ListeningPort,
+  PortConflictPolicy,
 } from '../../../shared/types';
+
+const PORT_CONFLICT_OPTIONS: Array<{
+  value: PortConflictPolicy;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'ask',
+    label: 'Ask me',
+    description: 'Prompt before starting a project or service that shares a port.',
+  },
+  {
+    value: 'auto-stop',
+    label: 'Auto-stop conflicting',
+    description:
+      'Automatically stop conflicting RunRack projects so the new one gets its native ports. Still prompts before killing external processes.',
+  },
+  {
+    value: 'allow-shift',
+    label: 'Allow port shift',
+    description:
+      'Start immediately and let servers pick another port. Drifted cards still show an amber warning.',
+  },
+];
 import { api } from '../api';
 import { IdeIcon } from './IdeIcon';
 
@@ -39,6 +64,7 @@ export function SettingsModal({
   const [customIdeName, setCustomIdeName] = useState('');
   const [customIdeCommand, setCustomIdeCommand] = useState('');
   const [launchAtLogin, setLaunchAtLogin] = useState(false);
+  const [portConflictPolicy, setPortConflictPolicy] = useState<PortConflictPolicy>('ask');
   const [saving, setSaving] = useState(false);
   const [rescanning, setRescanning] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -70,6 +96,7 @@ export function SettingsModal({
       setCustomIdeName(settings.customIdeName ?? '');
       setCustomIdeCommand(settings.customIdeCommand ?? '');
       setLaunchAtLogin(Boolean(settings.launchAtLogin));
+      setPortConflictPolicy(settings.portConflictPolicy ?? 'ask');
       setNewFolder('');
       setStatusMsg(null);
     }
@@ -122,6 +149,7 @@ export function SettingsModal({
         customIdeName: customIdeName.trim(),
         customIdeCommand: customIdeCommand.trim(),
         launchAtLogin,
+        portConflictPolicy,
       });
       setStatusMsg('Settings saved.');
     } catch (err) {
@@ -353,6 +381,61 @@ export function SettingsModal({
                   }}
                 />
               </button>
+            </div>
+
+            {/* Port Conflicts Policy */}
+            <div className="space-y-2.5">
+              <label
+                className="block text-xs font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Port Conflicts
+              </label>
+
+              <div className="space-y-1.5" role="radiogroup" aria-label="Port Conflicts">
+                {PORT_CONFLICT_OPTIONS.map((opt) => {
+                  const selected = portConflictPolicy === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setPortConflictPolicy(opt.value)}
+                      className="w-full text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer flex items-start gap-2.5"
+                      style={{
+                        backgroundColor: selected ? 'var(--accent-cyan-soft)' : 'var(--bg-input)',
+                        borderColor: selected ? 'var(--accent-cyan-border)' : 'var(--border-subtle)',
+                      }}
+                    >
+                      <span
+                        className="mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0"
+                        style={{
+                          borderColor: selected ? 'var(--accent-cyan)' : 'var(--border-strong)',
+                        }}
+                      >
+                        {selected && (
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: 'var(--accent-cyan)' }}
+                          />
+                        )}
+                      </span>
+                      <div className="text-xs min-w-0">
+                        <div
+                          className="font-medium"
+                          style={{ color: selected ? 'var(--accent-cyan)' : 'var(--text-primary)' }}
+                        >
+                          {opt.label}
+                        </div>
+                        <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {opt.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Root Folders */}

@@ -8,6 +8,7 @@ interface ServerCardProps {
   onToggle: (service: ServiceState) => void;
   onRestart: (service: ServiceState) => void;
   onKillConflictAndRetry: (service: ServiceState) => void;
+  onReclaimPort: (service: ServiceState) => void;
   onInstallAndRetry: (service: ServiceState) => void;
 }
 
@@ -27,6 +28,7 @@ export function ServerCard({
   onToggle,
   onRestart,
   onKillConflictAndRetry,
+  onReclaimPort,
   onInstallAndRetry,
 }: ServerCardProps) {
   const isInstalling = Boolean(service.installingDependencies);
@@ -35,6 +37,7 @@ export function ServerCard({
   const isStopping = service.status === 'stopping';
   const isActive = isRunning || isStarting;
   const isError = service.status === 'error';
+  const hasPortDrift = Boolean(isActive && service.portDrift);
 
   // Tick uptime smoothly client-side while active
   const [now, setNow] = useState(() => Date.now());
@@ -50,7 +53,9 @@ export function ServerCard({
       : service.uptimeSeconds;
 
   const dotColor = isRunning
-    ? 'var(--accent-emerald)'
+    ? hasPortDrift
+      ? 'var(--accent-amber)'
+      : 'var(--accent-emerald)'
     : isStarting
       ? 'var(--accent-amber)'
       : isError
@@ -71,7 +76,11 @@ export function ServerCard({
         borderColor: 'var(--border-subtle)',
         boxShadow: 'var(--shadow-card)',
         borderTopWidth: isActive ? '2.5px' : '1px',
-        borderTopColor: isActive ? 'var(--accent-emerald)' : 'var(--border-subtle)',
+        borderTopColor: isActive
+          ? hasPortDrift
+            ? 'var(--accent-amber)'
+            : 'var(--accent-emerald)'
+          : 'var(--border-subtle)',
       }}
     >
       <div className="p-4 flex flex-col gap-3.5">
@@ -193,6 +202,55 @@ export function ServerCard({
           </div>
         </div>
 
+        {hasPortDrift && service.portDrift && (() => {
+          const drift = service.portDrift;
+          const holderDesc = drift.holderProjectName
+            ? `:${drift.expectedPort} used by ${drift.holderProjectName}`
+            : drift.holderProcessName
+              ? `:${drift.expectedPort} used by ${drift.holderProcessName}${drift.holderPid ? ` (${drift.holderPid})` : ''}`
+              : `:${drift.expectedPort} is now free`;
+          const summary = `Port shifted :${drift.expectedPort} → :${drift.actualPort} (${holderDesc})`;
+          const actionLabel = drift.holderProjectName
+            ? `Reclaim :${drift.expectedPort}`
+            : drift.holderPid
+              ? `Kill & Reclaim :${drift.expectedPort}`
+              : `Restart on :${drift.expectedPort}`;
+          const actionTooltip = drift.holderProjectName
+            ? `Stop ${drift.holderProjectName} and restart ${service.name} on :${drift.expectedPort}`
+            : drift.holderPid
+              ? `Kill ${drift.holderProcessName ?? 'process'} (PID ${drift.holderPid}) and restart ${service.name} on :${drift.expectedPort}`
+              : `Restart ${service.name} on :${drift.expectedPort}`;
+          return (
+            <div
+              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs"
+              style={{
+                backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                borderColor: 'rgba(245, 158, 11, 0.35)',
+                color: 'var(--accent-amber)',
+              }}
+            >
+              <span className="flex items-center gap-1.5 min-w-0 truncate" title={summary}>
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate font-mono">{summary}</span>
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onReclaimPort(service)}
+                title={actionTooltip}
+                className="px-2 py-0.5 rounded font-medium shrink-0 border cursor-pointer disabled:opacity-50 transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                  borderColor: 'rgba(245, 158, 11, 0.45)',
+                  color: 'var(--accent-amber)',
+                }}
+              >
+                {actionLabel}
+              </button>
+            </div>
+          );
+        })()}
+
         {service.portConflict && !isActive && (
           <div
             className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs"
@@ -206,8 +264,14 @@ export function ServerCard({
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate font-mono">
                 Port :{service.portConflict.port} in use
-                {service.portConflict.processName ? ` by ${service.portConflict.processName}` : ''}
-                {service.portConflict.pid ? ` (${service.portConflict.pid})` : ''}
+                {service.portConflict.projectName
+                  ? ` by ${service.portConflict.projectName}`
+                  : service.portConflict.processName
+                    ? ` by ${service.portConflict.processName}`
+                    : ''}
+                {!service.portConflict.projectName && service.portConflict.pid
+                  ? ` (${service.portConflict.pid})`
+                  : ''}
               </span>
             </span>
             {service.portConflict.pid && (

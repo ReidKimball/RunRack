@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
+import net from 'node:net';
 import type { ListeningPort, PortConflict } from '../../shared/types.js';
 
 export interface ManagedProcessInfo {
   projectId: string;
   projectName: string;
+  serviceId: string;
   serviceName: string;
 }
 
@@ -139,7 +141,9 @@ export async function scanListeningPorts(
         processName: name,
         commandLine: proc?.commandLine,
         managedByLauncher: Boolean(managed),
+        projectId: managed?.projectId,
         projectName: managed?.projectName,
+        serviceId: managed?.serviceId,
         serviceName: managed?.serviceName,
       });
     }
@@ -172,7 +176,9 @@ export async function scanListeningPorts(
       pid,
       processName,
       managedByLauncher: Boolean(managed),
+      projectId: managed?.projectId,
       projectName: managed?.projectName,
+      serviceId: managed?.serviceId,
       serviceName: managed?.serviceName,
     });
   }
@@ -180,15 +186,92 @@ export async function scanListeningPorts(
   return ports;
 }
 
-export async function findProcessOnPort(port: number): Promise<PortConflict | null> {
-  const all = await scanListeningPorts(new Map(), new Set([process.pid]));
+function probeSingleHost(host: string, port: number, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (occupied: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.removeAllListeners();
+      socket.destroy();
+      resolve(occupied);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
+/**
+ * Fast, cross-platform TCP loopback probe (IPv4 + IPv6) to check whether a port
+ * has an active listener before running heavier OS process scanners.
+ */
+export async function isPortOccupiedTcp(port: number, timeoutMs = 180): Promise<boolean> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+  const [v4, v6] = await Promise.all([
+    probeSingleHost('127.0.0.1', port, timeoutMs),
+    probeSingleHost('::1', port, timeoutMs),
+  ]);
+  return v4 || v6;
+}
+
+export async function findProcessOnPort(
+  port: number,
+  managedRootPids: Map<number, ManagedProcessInfo> = new Map()
+): Promise<PortConflict | null> {
+  const all = await scanListeningPorts(managedRootPids, new Set([process.pid]));
   const match = all.find((p) => p.port === port);
   if (!match) return { port };
   return {
     port,
     pid: match.pid,
     processName: match.processName,
+    projectId: match.projectId,
+    projectName: match.projectName,
+    serviceId: match.serviceId,
+    serviceName: match.serviceName,
   };
+}
+
+/**
+ * Detects framework port-shift log lines such as:
+ * - Vite: "Port 5173 is in use, trying another one..."
+ * - Next.js: "Port 3000 is in use, trying 3001 instead."
+ * - Next.js 15+: "Port 3000 is in use by process 1234, using available port 3001 instead."
+ * - Generic: "Port 4321 is busy, trying 4322" / "Port 8080 is already in use, using 8081"
+ */
+export function extractPortDriftFromLine(line: string): { fromPort: number; toPort?: number } | null {
+  const clean = line.trim();
+  if (!clean) return null;
+
+  const isValid = (n: number) => Number.isInteger(n) && n >= 80 && n <= 65535;
+
+  // Pattern 1: "Port <from> is (already) in use ... trying/using (available port) <to>"
+  const explicitShift = clean.match(
+    /\bport\s+(\d{2,5})\s+(?:is\s+)?(?:already\s+)?(?:in\s+use|busy|taken|unavailable)\b[^]*?(?:trying|using|switching\s+to|fallback\s+to)\s+(?:available\s+port\s+|port\s+)?(\d{2,5})\b/i
+  );
+  if (explicitShift) {
+    const fromPort = Number(explicitShift[1]);
+    const toPort = Number(explicitShift[2]);
+    if (isValid(fromPort) && isValid(toPort) && fromPort !== toPort) {
+      return { fromPort, toPort };
+    }
+  }
+
+  // Pattern 2: "Port <from> is (already) in use, trying another one..." (Vite)
+  const genericShift = clean.match(
+    /\bport\s+(\d{2,5})\s+(?:is\s+)?(?:already\s+)?(?:in\s+use|busy|taken)\b.*(?:trying\s+another|another\s+one|different\s+port|next\s+available|available\s+port)/i
+  );
+  if (genericShift) {
+    const fromPort = Number(genericShift[1]);
+    if (isValid(fromPort)) {
+      return { fromPort };
+    }
+  }
+
+  return null;
 }
 
 export function extractConflictPortFromLine(line: string): number | null {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type {
+  ExpectedPortSource,
   LauncherSettings,
   ProjectState,
   ServiceDefinition,
@@ -80,46 +81,57 @@ function inferFramework(
   cmd: string,
   deps: Record<string, string>,
   fallbackName?: string
-): { framework?: string; badge?: string; expectedPort?: number } {
+): { framework?: string; badge?: string; expectedPort?: number; expectedPortSource?: ExpectedPortSource } {
   const lower = cmd.toLowerCase();
   const explicitPort = parsePortFromCommand(cmd);
+  const withPort = (
+    fallbackPort?: number
+  ): { expectedPort?: number; expectedPortSource?: ExpectedPortSource } => {
+    if (explicitPort !== undefined) {
+      return { expectedPort: explicitPort, expectedPortSource: 'explicit' };
+    }
+    if (fallbackPort !== undefined) {
+      return { expectedPort: fallbackPort, expectedPortSource: 'inferred' };
+    }
+    return {};
+  };
 
   if (lower.includes('next dev') || lower.includes('next start')) {
-    return { framework: 'Next.js', badge: 'Next', expectedPort: explicitPort ?? 3000 };
+    return { framework: 'Next.js', badge: 'Next', ...withPort(3000) };
   }
   if (lower.includes('vite')) {
     const badge = deps.react ? 'Vite' : 'Vite';
-    return { framework: 'Vite', badge, expectedPort: explicitPort ?? 5173 };
+    return { framework: 'Vite', badge, ...withPort(5173) };
   }
   if (lower.includes('astro')) {
-    return { framework: 'Astro', badge: 'Astro', expectedPort: explicitPort ?? 4321 };
+    return { framework: 'Astro', badge: 'Astro', ...withPort(4321) };
   }
   if (lower.includes('nuxt')) {
-    return { framework: 'Nuxt', badge: 'Nuxt', expectedPort: explicitPort ?? 3000 };
+    return { framework: 'Nuxt', badge: 'Nuxt', ...withPort(3000) };
   }
   if (lower.includes('uvicorn') || lower.includes('fastapi')) {
-    return { framework: 'FastAPI', badge: 'FastAPI', expectedPort: explicitPort ?? 8000 };
+    return { framework: 'FastAPI', badge: 'FastAPI', ...withPort(8000) };
   }
   if (lower.includes('streamlit')) {
-    return { framework: 'Streamlit', badge: 'Streamlit', expectedPort: explicitPort ?? 8501 };
+    return { framework: 'Streamlit', badge: 'Streamlit', ...withPort(8501) };
   }
   if (lower.includes('flask')) {
-    return { framework: 'Flask', badge: 'Flask', expectedPort: explicitPort ?? 5000 };
+    return { framework: 'Flask', badge: 'Flask', ...withPort(5000) };
   }
   if (lower.includes('manage.py')) {
-    return { framework: 'Django', badge: 'Django', expectedPort: explicitPort ?? 8000 };
+    return { framework: 'Django', badge: 'Django', ...withPort(8000) };
   }
   if (lower.includes('tsx') || lower.includes('ts-node') || lower.includes('nodemon') || lower.includes('node ')) {
-    if (deps.express) return { framework: 'Express', badge: 'Express', expectedPort: explicitPort };
-    if (deps.fastify) return { framework: 'Fastify', badge: 'Fastify', expectedPort: explicitPort };
-    if (deps.hono) return { framework: 'Hono', badge: 'Hono', expectedPort: explicitPort };
-    return { framework: 'Node', badge: 'Node', expectedPort: explicitPort };
+    if (deps.express) return { framework: 'Express', badge: 'Express', ...withPort() };
+    if (deps.fastify) return { framework: 'Fastify', badge: 'Fastify', ...withPort() };
+    if (deps.hono) return { framework: 'Hono', badge: 'Hono', ...withPort() };
+    return { framework: 'Node', badge: 'Node', ...withPort() };
   }
-  if (deps.next) return { framework: 'Next.js', badge: 'Next', expectedPort: explicitPort ?? 3000 };
-  if (deps.vite) return { framework: 'Vite', badge: 'Vite', expectedPort: explicitPort ?? 5173 };
-  if (deps.express) return { framework: 'Express', badge: 'Express', expectedPort: explicitPort };
-  if (fallbackName) return { framework: fallbackName, badge: fallbackName, expectedPort: explicitPort };
-  return { expectedPort: explicitPort };
+  if (deps.next) return { framework: 'Next.js', badge: 'Next', ...withPort(3000) };
+  if (deps.vite) return { framework: 'Vite', badge: 'Vite', ...withPort(5173) };
+  if (deps.express) return { framework: 'Express', badge: 'Express', ...withPort() };
+  if (fallbackName) return { framework: fallbackName, badge: fallbackName, ...withPort() };
+  return { ...withPort() };
 }
 
 function findPythonInVenvDir(venvDir: string): string | null {
@@ -226,6 +238,7 @@ function detectPythonService(
         command: `${py} manage.py runserver`,
         cwd: dir,
         expectedPort: 8000,
+        expectedPortSource: 'inferred',
       },
       badge: 'Django',
     };
@@ -239,6 +252,7 @@ function detectPythonService(
         command: `${py} -m streamlit run ${entryFile}`,
         cwd: dir,
         expectedPort: 8501,
+        expectedPortSource: 'inferred',
       },
       badge: 'Streamlit',
     };
@@ -259,6 +273,7 @@ function detectPythonService(
         command,
         cwd: dir,
         expectedPort: 8000,
+        expectedPortSource: 'inferred',
       },
       badge: 'FastAPI',
     };
@@ -272,6 +287,7 @@ function detectPythonService(
         command: `${py} ${entryFile}`,
         cwd: dir,
         expectedPort: 5000,
+        expectedPortSource: 'inferred',
       },
       badge: 'Flask',
     };
@@ -284,6 +300,7 @@ function detectPythonService(
       command: `${py} ${entryFile}`,
       cwd: dir,
       expectedPort: 8000,
+      expectedPortSource: 'inferred',
     },
     badge: 'Python',
   };
@@ -327,6 +344,7 @@ function detectNodeServices(
         command: runScriptCommand(pm, key),
         cwd: dir,
         expectedPort: info.expectedPort,
+        expectedPortSource: info.expectedPortSource,
       });
     }
     return { services, badges };
@@ -352,6 +370,7 @@ function detectNodeServices(
       command: runScriptCommand(pm, 'dev'),
       cwd: dir,
       expectedPort: info.expectedPort,
+      expectedPortSource: info.expectedPortSource,
     });
     return { services, badges };
   }
@@ -369,6 +388,7 @@ function detectNodeServices(
       command: runScriptCommand(pm, 'start'),
       cwd: dir,
       expectedPort: info.expectedPort,
+      expectedPortSource: info.expectedPortSource,
     });
   }
 
@@ -408,6 +428,7 @@ function detectMprocs(projectDir: string): { services: ServiceDefinition[]; badg
         command,
         cwd,
         expectedPort: info.expectedPort,
+        expectedPortSource: info.expectedPortSource,
       });
     }
     return services.length > 0 ? { services, badges } : null;
@@ -456,7 +477,12 @@ function discoverSingleProject(
       path: projectDir,
       displayPath: toDisplayPath(projectDir),
       stackBadges: badges,
-      services: override.services.map(toInitialServiceState),
+      services: override.services.map((s) =>
+        toInitialServiceState({
+          ...s,
+          expectedPortSource: s.expectedPort ? 'explicit' : undefined,
+        })
+      ),
       runningCount: 0,
       totalCount: override.services.length,
       source: 'override',
@@ -471,14 +497,18 @@ function discoverSingleProject(
   if (manifest && Array.isArray(manifest.services) && manifest.services.length > 0) {
     const services: ServiceDefinition[] = manifest.services
       .filter((s) => s && typeof s.name === 'string' && typeof s.command === 'string')
-      .map((s) => ({
-        id: slugify(s.id ?? s.name),
-        name: s.name,
-        framework: s.framework,
-        command: s.command,
-        cwd: s.cwd ? (path.isAbsolute(s.cwd) ? s.cwd : path.resolve(projectDir, s.cwd)) : projectDir,
-        expectedPort: s.expectedPort ?? parsePortFromCommand(s.command),
-      }));
+      .map((s) => {
+        const expectedPort = s.expectedPort ?? parsePortFromCommand(s.command);
+        return {
+          id: slugify(s.id ?? s.name),
+          name: s.name,
+          framework: s.framework,
+          command: s.command,
+          cwd: s.cwd ? (path.isAbsolute(s.cwd) ? s.cwd : path.resolve(projectDir, s.cwd)) : projectDir,
+          expectedPort,
+          expectedPortSource: expectedPort ? ('explicit' as const) : undefined,
+        };
+      });
     if (services.length > 0) {
       return {
         id: allocateId(manifest.name ?? folderName),

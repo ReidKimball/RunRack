@@ -58,7 +58,8 @@ export async function createRunRackApp(options?: {
   const processManager = new ProcessManager(
     settings,
     options?.enableTelemetryPoll ?? true,
-    logger
+    logger,
+    dataDir
   );
   let stopWatch: () => void = () => {};
 

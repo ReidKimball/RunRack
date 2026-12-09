@@ -17,6 +17,54 @@ export interface PortConflict {
   port: number;
   pid?: number;
   processName?: string;
+  projectId?: string;
+  projectName?: string;
+  serviceId?: string;
+  serviceName?: string;
+}
+
+export interface PortDrift {
+  expectedPort: number;
+  actualPort: number;
+  holderProjectId?: string;
+  holderProjectName?: string;
+  holderServiceId?: string;
+  holderServiceName?: string;
+  holderPid?: number;
+  holderProcessName?: string;
+}
+
+export type ExpectedPortSource = 'explicit' | 'learned' | 'inferred';
+
+export type PortConflictPolicy = 'ask' | 'auto-stop' | 'allow-shift';
+
+export type StartConflictAction = 'stop-conflicting' | 'allow-shift';
+
+export interface PreflightPortConflict {
+  port: number;
+  targetServiceId: string;
+  targetServiceName: string;
+  holder:
+    | {
+        kind: 'managed';
+        projectId: string;
+        projectName: string;
+        serviceId: string;
+        serviceName: string;
+      }
+    | {
+        kind: 'external';
+        pid: number;
+        processName: string;
+      };
+}
+
+export interface PreflightCheckResult {
+  projectId: string;
+  projectName: string;
+  serviceId?: string;
+  serviceName?: string;
+  conflicts: PreflightPortConflict[];
 }
 
 export interface MissingDependencyInfo {
@@ -34,7 +82,9 @@ export interface ListeningPort {
   processName: string;
   commandLine?: string;
   managedByLauncher: boolean;
+  projectId?: string;
   projectName?: string;
+  serviceId?: string;
   serviceName?: string;
 }
 
@@ -45,6 +95,7 @@ export interface ServiceDefinition {
   command: string; // e.g., "npm run dev:client"
   cwd: string; // absolute working directory for this service
   expectedPort?: number;
+  expectedPortSource?: ExpectedPortSource;
 }
 
 export interface ServiceState extends ServiceDefinition {
@@ -58,6 +109,7 @@ export interface ServiceState extends ServiceDefinition {
   lastExitCode?: number | null;
   lastError?: string;
   portConflict?: PortConflict;
+  portDrift?: PortDrift;
   missingDependency?: MissingDependencyInfo;
   installingDependencies?: boolean;
 }
@@ -102,6 +154,7 @@ export interface LauncherSettings {
   customIdeName?: string;
   customIdeCommand?: string;
   launchAtLogin?: boolean;
+  portConflictPolicy?: PortConflictPolicy;
 }
 
 export interface SnapshotPayload {

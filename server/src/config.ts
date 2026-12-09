@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { IdePresetId, LauncherSettings } from '../../shared/types.js';
+import type { IdePresetId, LauncherSettings, PortConflictPolicy } from '../../shared/types.js';
 
 const VALID_IDE_PRESETS: ReadonlySet<IdePresetId> = new Set<IdePresetId>([
   'vscode',
@@ -15,10 +15,22 @@ const VALID_IDE_PRESETS: ReadonlySet<IdePresetId> = new Set<IdePresetId>([
   'custom',
 ]);
 
+const VALID_PORT_CONFLICT_POLICIES: ReadonlySet<PortConflictPolicy> = new Set<PortConflictPolicy>([
+  'ask',
+  'auto-stop',
+  'allow-shift',
+]);
+
 function normalizeIdePreset(value: unknown): IdePresetId {
   return typeof value === 'string' && VALID_IDE_PRESETS.has(value as IdePresetId)
     ? (value as IdePresetId)
     : 'vscode';
+}
+
+export function normalizePortConflictPolicy(value: unknown): PortConflictPolicy {
+  return typeof value === 'string' && VALID_PORT_CONFLICT_POLICIES.has(value as PortConflictPolicy)
+    ? (value as PortConflictPolicy)
+    : 'ask';
 }
 
 export function resolveDefaultRootFolder(): string {
@@ -86,6 +98,7 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   customIdeName: '',
   customIdeCommand: '',
   launchAtLogin: false,
+  portConflictPolicy: 'ask',
 };
 
 export function getDefaultDataDir(baseDir = process.cwd()): string {
@@ -141,6 +154,7 @@ export function loadSettings(dataDir = getDefaultDataDir()): LauncherSettings {
         customIdeCommand:
           typeof raw.customIdeCommand === 'string' ? raw.customIdeCommand.trim() : '',
         launchAtLogin: Boolean(raw.launchAtLogin),
+        portConflictPolicy: normalizePortConflictPolicy(raw.portConflictPolicy),
       };
     }
   } catch {
@@ -154,6 +168,7 @@ export function loadSettings(dataDir = getDefaultDataDir()): LauncherSettings {
     customIdeName: DEFAULT_SETTINGS.customIdeName,
     customIdeCommand: DEFAULT_SETTINGS.customIdeCommand,
     launchAtLogin: DEFAULT_SETTINGS.launchAtLogin,
+    portConflictPolicy: DEFAULT_SETTINGS.portConflictPolicy,
   };
 }
 
@@ -174,6 +189,7 @@ export function saveSettings(
     customIdeName: (settings.customIdeName ?? '').trim(),
     customIdeCommand: (settings.customIdeCommand ?? '').trim(),
     launchAtLogin: Boolean(settings.launchAtLogin),
+    portConflictPolicy: normalizePortConflictPolicy(settings.portConflictPolicy),
   };
   const configPath = path.join(dataDir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify(normalized, null, 2), 'utf-8');
